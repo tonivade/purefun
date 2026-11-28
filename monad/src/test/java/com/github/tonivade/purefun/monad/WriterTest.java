@@ -63,6 +63,88 @@ public class WriterTest {
         () -> assertSame(listMonoid, result.monoid()));
   }
 
+  @Test
+  void shouldMapLogAfterFlatMap() {
+    Monoid<String> stringMonoid = Monoid.string();
+
+    Monoid<ImmutableList<String>> listMonoid = Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<String, Integer> writer =
+        Writer.writer(stringMonoid, Tuple.of("first", 10))
+            .flatMap(value ->
+                Writer.writer(
+                    stringMonoid,
+                    Tuple.of("second", value + 1)
+                )
+            );
+
+    Writer<ImmutableList<String>, Integer> result = writer.mapLog(listMonoid, log -> ImmutableList.of(log));
+
+    assertAll(
+        () -> assertEquals(
+            ImmutableList.of("firstsecond"),
+            result.getLog()
+        ),
+        () -> assertEquals(11, result.getValue())
+    );
+  }
+
+  @Test
+  void shouldFlatMapAfterMapLog() {
+    Monoid<String> stringMonoid = Monoid.string();
+
+    Monoid<ImmutableList<String>> listMonoid = Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<ImmutableList<String>, Integer> writer =
+        Writer.writer(stringMonoid, Tuple.of("first", 10))
+            .mapLog(listMonoid, ImmutableList::of)
+            .flatMap(value ->
+                Writer.writer(
+                    listMonoid,
+                    Tuple.of(ImmutableList.of("second"), value + 1)
+                )
+            );
+
+    assertAll(
+        () -> assertEquals(
+            ImmutableList.of("first", "second"),
+            writer.getLog()
+        ),
+        () -> assertEquals(11, writer.getValue())
+    );
+  }
+
+  @Test
+  void shouldBimapAfterFlatMap() {
+    Monoid<String> stringMonoid = Monoid.string();
+
+    Monoid<ImmutableList<String>> listMonoid = Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<String, Integer> writer =
+        Writer.writer(stringMonoid, Tuple.of("first", 10))
+            .flatMap(value ->
+                Writer.writer(
+                    stringMonoid,
+                    Tuple.of("second", value + 1)
+                )
+            );
+
+    Writer<ImmutableList<String>, String> result =
+        writer.bimap(
+            listMonoid,
+            log -> ImmutableList.of(log.toUpperCase()),
+            Object::toString
+        );
+
+    assertAll(
+        () -> assertEquals(
+            ImmutableList.of("FIRSTSECOND"),
+            result.getLog()
+        ),
+        () -> assertEquals("11", result.getValue())
+    );
+  }
+
   private static <T, A> Writer<Sequence<T>, A> listPure(A value) {
     return Writer.pure(SequenceInstances.monoid(), value);
   }

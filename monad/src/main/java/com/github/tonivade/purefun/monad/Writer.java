@@ -68,9 +68,7 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
         monoid(),
         this,
         result -> {
-          Writer<L, B> next =
-              mapper.andThen(WriterOf::<L, B>toWriter)
-                  .apply(result.get2());
+          Writer<L, B> next = mapper.andThen(WriterOf::<L, B>toWriter).apply(result.get2());
 
           return new Bind<>(
               monoid(),
