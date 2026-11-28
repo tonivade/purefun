@@ -24,7 +24,6 @@ import com.github.tonivade.purefun.core.Tuple;
 import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
 import com.github.tonivade.purefun.data.ImmutableList;
-import com.github.tonivade.purefun.data.ImmutableMap;
 import com.github.tonivade.purefun.data.Sequence;
 import com.github.tonivade.purefun.monad.IO.Frame.FlatMapFrame;
 import com.github.tonivade.purefun.monad.IO.Frame.RecoverFrame;
@@ -112,7 +111,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
           case Forked<?> forked -> {
             var future = Future.later(forked.executor, () -> forked.program.unsafeRunSync());
-            current = pure(future);
+            current = pure(new IOFiber<>(future));
           }
         }
       } catch (Throwable t) {
@@ -365,22 +364,6 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     return new Async<>(callback);
   }
 
-  static <A, T> IO<Function1<A, IO<T>>> memoize(Function1<A, IO<T>> function) {
-    return memoize(Future.DEFAULT_EXECUTOR, function);
-  }
-
-  static <A, T> IO<Function1<A, IO<T>>> memoize(Executor executor, Function1<A, IO<T>> function) {
-    var ref = Ref.make(ImmutableMap.<A, Promise<T>>empty());
-    return ref.map(r -> {
-      Function1<A, IO<IO<T>>> result = a -> r.modify(map -> map.get(a).fold(() -> {
-        Promise<T> promise = Promise.make();
-        function.apply(a).safeRunAsync(executor, promise::tryComplete);
-        return Tuple.of(IO.fromPromise(promise), map.put(a, promise));
-      }, promise -> Tuple.of(IO.fromPromise(promise), map)));
-      return result.andThen(io -> io.flatMap(identity()));
-    });
-  }
-
   static IO<Unit> unit() {
     return UNIT;
   }
@@ -617,7 +600,7 @@ final class IOFiber<T> implements Fiber<IO<?>, T> {
     var ft = toIO(f1).future.map(t -> Tuple.of(t, f2));
     var fu = toIO(f2).future.map(u -> Tuple.of(f1, u));
     var result = Future.either(ft, fu);
-    return IO.fromPromise(result.toPromise());
+    return IO.async(result::onComplete);
   }
 
   @Override

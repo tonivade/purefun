@@ -271,8 +271,8 @@ public sealed interface Future<T> extends FutureOf<T>, Bindable<Future<?>, T> {
 
   static <T, V> Future<Either<T, V>> either(Future<? extends T> fa, Future<? extends V> fb) {
     var promise = Promise.<Either<T, V>>make();
-    fa.onSuccess(a -> promise.complete(Try.success(Either.left(a))));
-    fb.onSuccess(b -> promise.complete(Try.success(Either.right(b))));
+    fa.onSuccess(a -> promise.tryComplete(Try.success(Either.left(a))));
+    fb.onSuccess(b -> promise.tryComplete(Try.success(Either.right(b))));
     fa.onFailure(ta ->
       fb.onFailure(tb -> {
         ta.addSuppressed(tb);
