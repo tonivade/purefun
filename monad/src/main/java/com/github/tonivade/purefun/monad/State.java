@@ -39,6 +39,7 @@ public sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S, ?>,
 
     while (true) {
       switch (current) {
+
         case Pure(var value) -> {
           if (stack.isEmpty()) {
             return (Tuple2<S, A>) value;
@@ -46,10 +47,12 @@ public sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S, ?>,
           currentState = value.get1();
           current = StateOf.toState(stack.pop().apply(value.get2()));
         }
+
         case FlatMap(var next, var mapper) -> {
           stack.push((Function1<Object, Kind<State<S, ?>, ?>>) mapper);
           current = StateOf.toState(next);
         }
+
         case Access(var mapper) -> {
           current = StateOf.toState(mapper.apply(currentState));
         }
@@ -85,23 +88,23 @@ public sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S, ?>,
   }
 
   static <S, A> State<S, A> pure(A value) {
-    return new Access<>(state -> new Pure<>(Tuple.of(state, value)));
+    return state(state -> Tuple.of(state, value));
   }
 
   static <S> State<S, S> get() {
-    return new Access<>(state -> pure(state));
+    return state(state -> Tuple.of(state, state));
   }
 
   static <S> State<S, Unit> set(S value) {
-    return new Access<>(state -> new Pure<>(Tuple2.of(value, unit())));
+    return state(state -> Tuple2.of(value, unit()));
   }
 
   static <S> State<S, Unit> modify(Operator1<S> mapper) {
-    return new Access<>(state -> new Pure<>(Tuple2.of(mapper.apply(state), unit())));
+    return state(state -> Tuple2.of(mapper.apply(state), unit()));
   }
 
   static <S, A> State<S, A> inspect(Function1<? super S, ? extends A> mapper) {
-    return new Access<>(state -> new Pure<>(Tuple2.of(state, mapper.apply(state))));
+    return state(state -> Tuple2.of(state, mapper.apply(state)));
   }
 
   static <S, A> State<S, Sequence<A>> traverse(Sequence<State<S, A>> states) {

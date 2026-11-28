@@ -29,16 +29,19 @@ public sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, 
 
     while (true) {
       switch (current) {
+
         case Pure(var value) -> {
           if (stack.isEmpty()) {
             return (A) value;
           }
           current = ReaderOf.toReader(stack.pop().apply(value));
         }
+
         case FlatMap(var next, var mapper) -> {
           stack.push((Function1<Object, Kind<Reader<R, ?>, ?>>) mapper);
           current = ReaderOf.toReader(next);
         }
+
         case Access(var mapper) -> {
           current = ReaderOf.toReader(mapper.apply(reader));
         }
@@ -61,7 +64,7 @@ public sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, 
   }
 
   static <R> Reader<R, R> env() {
-    return new Access<>(reader -> pure(reader));
+    return reader(reader -> reader);
   }
 
   static <R, A> Reader<R, A> pure(A value) {
