@@ -96,6 +96,15 @@ public class StateTest {
     assertEquals(Tuple.of(100_000, 100_000), state.run(0));
   }
 
+  @Test
+  void shouldRunMultipleTimes() {
+    State<Integer, Integer> state =
+        State.<Integer>modify(s -> s + 1).flatMap(ignore -> State.get());
+
+    assertEquals(Tuple.of(11, 11), state.run(10));
+    assertEquals(Tuple.of(21, 21), state.run(20));
+  }
+
   private static State<ImmutableList<String>, String> pure(String value) {
     return State.pure(value);
   }

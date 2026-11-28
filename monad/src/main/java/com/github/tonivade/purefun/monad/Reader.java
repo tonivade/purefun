@@ -22,7 +22,7 @@ public sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, 
       Function1<? super R, ? extends Kind<Reader<R, ?>, ? extends A>> mapper) implements Reader<R, A> {}
   record FlatMap<R, A, B>(
       Kind<Reader<R, ?>, A> current,
-      Function1<? super A, ? extends Kind<Reader<R, ?>, ? extends B>> maper) implements Reader<R, B> {}
+      Function1<? super A, ? extends Kind<Reader<R, ?>, ? extends B>> mapper) implements Reader<R, B> {}
 
   @SuppressWarnings("unchecked")
   default A eval(R reader) {

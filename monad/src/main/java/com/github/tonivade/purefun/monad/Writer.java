@@ -23,8 +23,9 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
 
   Monoid<L> monoid();
 
+  @SuppressWarnings("unchecked")
   default Tuple2<L, A> value() {
-    return evaluate(this);
+    return (Tuple2<L, A>) evaluate(this);
   }
 
   default A getValue() {
@@ -76,10 +77,7 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
               nextResult -> new Pure<>(
                   monoid(),
                   Tuple.of(
-                      monoid().combine(
-                          result.get1(),
-                          nextResult.get1()
-                      ),
+                      monoid().combine(result.get1(), nextResult.get1()),
                       nextResult.get2()
                   )
               )
@@ -111,23 +109,23 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
       Function1<Tuple2<L, A>, Writer<R, B>> next) implements Writer<R, B> {}
 
   @SuppressWarnings({"unchecked", "rawtypes"})
-  private static <L, A> Tuple2<L, A> evaluate(Writer<L, A> writer) {
-
+  private static Tuple2<?, ?> evaluate(Writer<?, ?> writer) {
     Writer<?, ?> current = writer;
-
     Deque<Function1<Tuple2<Object, Object>, Writer<?, ?>>> stack = new ArrayDeque<>();
 
     while (true) {
       switch (current) {
+
         case Pure<?, ?> pure -> {
-          Tuple2<Object, Object> result = (Tuple2<Object, Object>) pure.result();
+          var result = (Tuple2<Object, Object>) pure.result();
 
           if (stack.isEmpty()) {
-            return (Tuple2<L, A>) result;
+            return result;
           }
 
           current = stack.pop().apply(result);
         }
+
         case Bind<?, ?, ?, ?> bind -> {
           stack.push((Function1) bind.next());
           current = bind.source();
