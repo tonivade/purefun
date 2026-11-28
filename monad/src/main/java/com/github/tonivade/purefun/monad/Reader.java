@@ -9,11 +9,42 @@ import com.github.tonivade.purefun.Kind;
 import com.github.tonivade.purefun.core.Bindable;
 import com.github.tonivade.purefun.core.Function1;
 
-@HigherKind
-@FunctionalInterface
-public non-sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, ?>, A> {
+import java.util.ArrayDeque;
+import java.util.Deque;
 
-  A eval(R reader);
+@HigherKind
+public sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, ?>, A> {
+
+  record Pure<R, A>(A value) implements Reader<R, A> {}
+  record Access<R, A>(
+      Function1<? super R, ? extends Kind<Reader<R, ?>, ? extends A>> mapper) implements Reader<R, A> {}
+  record FlatMap<R, A, B>(
+      Kind<Reader<R, ?>, A> current,
+      Function1<? super A, ? extends Kind<Reader<R, ?>, ? extends B>> maper) implements Reader<R, B> {}
+
+  @SuppressWarnings("unchecked")
+  default A eval(R reader) {
+    Reader<R, ?> current = this;
+    Deque<Function1<Object, Kind<Reader<R, ?>, ?>>> stack = new ArrayDeque<>();
+
+    while (true) {
+      switch (current) {
+        case Pure(var value) -> {
+          if (stack.isEmpty()) {
+            return (A) value;
+          }
+          current = ReaderOf.toReader(stack.pop().apply(value));
+        }
+        case FlatMap(var next, var mapper) -> {
+          stack.push((Function1<Object, Kind<Reader<R, ?>, ?>>) mapper);
+          current = ReaderOf.toReader(next);
+        }
+        case Access(var mapper) -> {
+          current = ReaderOf.toReader(mapper.apply(reader));
+        }
+      }
+    }
+  }
 
   @Override
   default <B> Reader<R, B> map(Function1<? super A, ? extends B> mapper) {
@@ -22,7 +53,7 @@ public non-sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader
 
   @Override
   default <B> Reader<R, B> flatMap(Function1<? super A, ? extends Kind<Reader<R, ?>, ? extends B>> mapper) {
-    return reader -> mapper.andThen(ReaderOf::toReader).apply(eval(reader)).eval(reader);
+    return new FlatMap<>(this, mapper);
   }
 
   default <B> Reader<R, B> andThen(Reader<R, ? extends B> next) {
@@ -30,14 +61,14 @@ public non-sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader
   }
 
   static <R> Reader<R, R> env() {
-    return reader -> reader;
+    return new Access<>(reader -> pure(reader));
   }
 
   static <R, A> Reader<R, A> pure(A value) {
-    return reader -> value;
+    return new Pure<>(value);
   }
 
   static <R, A> Reader<R, A> reader(Function1<? super R, ? extends A> run) {
-    return run::apply;
+    return new Access<>(reader -> pure(run.apply(reader)));
   }
 }

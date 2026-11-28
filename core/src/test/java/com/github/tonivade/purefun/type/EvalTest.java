@@ -112,7 +112,7 @@ public class EvalTest {
     if (n == 0) {
       return Eval.now(sum);
     }
-    return Eval.defer(() -> sum( n - 1, sum + n));
+    return Eval.defer(() -> sum(n - 1, sum + n));
   }
 
   private Integer sumImpure(int n, int sum) {

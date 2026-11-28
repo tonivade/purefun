@@ -132,8 +132,9 @@ public sealed interface Eval<A> extends EvalOf<A>, Bindable<Eval<?>, A> {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public B value() {
-      return evaluate(this);
+      return (B) evaluate(this);
     }
 
     @Override
@@ -172,13 +173,13 @@ public sealed interface Eval<A> extends EvalOf<A>, Bindable<Eval<?>, A> {
     return current;
   }
 
-  @SuppressWarnings({"rawtypes", "unchecked"})
-  private static <A> A evaluate(Eval<A> self) {
-    Deque<Function1<Object, Eval>> stack = new ArrayDeque<>();
-    Eval<A> current = self;
+  @SuppressWarnings("unchecked")
+  private static Object evaluate(Eval<?> self) {
+    Deque<Function1<Object, Eval<?>>> stack = new ArrayDeque<>();
+    Eval<?> current = self;
     while (true) {
       if (current instanceof Eval.FlatMapped currentFlatMapped) {
-        Eval<A> next = currentFlatMapped.start();
+        Eval<?> next = currentFlatMapped.start();
         if (next instanceof Eval.FlatMapped nextFlatMapped) {
           current = nextFlatMapped.start();
           stack.push(currentFlatMapped::run);
@@ -188,9 +189,7 @@ public sealed interface Eval<A> extends EvalOf<A>, Bindable<Eval<?>, A> {
         }
       } else if (!stack.isEmpty()) {
         current = stack.pop().apply(current.value());
-      } else {
-        break;
-      }
+      } else break;
     }
     return current.value();
   }

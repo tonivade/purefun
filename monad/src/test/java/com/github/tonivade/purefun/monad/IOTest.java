@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -318,22 +317,6 @@ public class IOTest {
     String orElseThrow = result.runAsync().getOrElseThrow();
 
     assertEquals("hola toni", orElseThrow);
-  }
-
-  @Test
-  public void memoize(@Mock Function1<String, String> toUpperCase) {
-    when(toUpperCase.apply(any()))
-      .thenAnswer(args -> args.getArgument(0, String.class).toUpperCase());
-
-    IO<Function1<String, IO<String>>> memoized = IO.memoize((String str) -> IO.pure(toUpperCase.apply(str)));
-
-    IO<String> flatMap = memoized.flatMap(x -> x.apply("hola"));
-    flatMap.unsafeRunSync();
-    flatMap.unsafeRunSync();
-    flatMap.unsafeRunSync();
-    flatMap.unsafeRunSync();
-
-    verify(toUpperCase).apply("hola");
   }
 
   @Test

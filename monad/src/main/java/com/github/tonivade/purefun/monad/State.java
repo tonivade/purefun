@@ -13,15 +13,49 @@ import com.github.tonivade.purefun.core.Bindable;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Function2;
 import com.github.tonivade.purefun.core.Operator1;
+import com.github.tonivade.purefun.core.Tuple;
 import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
 import com.github.tonivade.purefun.data.Sequence;
 
-@HigherKind
-@FunctionalInterface
-public non-sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S, ?>, A> {
+import java.util.ArrayDeque;
+import java.util.Deque;
 
-  Tuple2<S, A> run(S state);
+@HigherKind
+public sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S, ?>, A> {
+
+  record Pure<S, A>(Tuple2<S, A> value) implements State<S, A> {}
+  record Access<S, A>(
+      Function1<? super S, ? extends Kind<State<S, ?>, ? extends A>> mapper) implements State<S, A> {}
+  record FlatMap<S, A, R>(
+      Kind<State<S, ?>, A> current,
+      Function1<? super A, ? extends Kind<State<S, ?>, ? extends R>> next) implements State<S, R> {}
+
+  @SuppressWarnings("unchecked")
+  default Tuple2<S, A> run(S state) {
+    S currentState = state;
+    State<S, ?> current = this;
+    Deque<Function1<Object, Kind<State<S, ?>, ?>>> stack = new ArrayDeque<>();
+
+    while (true) {
+      switch (current) {
+        case Pure(var value) -> {
+          if (stack.isEmpty()) {
+            return (Tuple2<S, A>) value;
+          }
+          currentState = value.get1();
+          current = StateOf.toState(stack.pop().apply(value.get2()));
+        }
+        case FlatMap(var next, var mapper) -> {
+          stack.push((Function1<Object, Kind<State<S, ?>, ?>>) mapper);
+          current = StateOf.toState(next);
+        }
+        case Access(var mapper) -> {
+          current = StateOf.toState(mapper.apply(currentState));
+        }
+      }
+    }
+  }
 
   @Override
   default <R> State<S, R> map(Function1<? super A, ? extends R> mapper) {
@@ -30,11 +64,7 @@ public non-sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S,
 
   @Override
   default <R> State<S, R> flatMap(Function1<? super A, ? extends Kind<State<S, ?>, ? extends R>> mapper) {
-    return state -> {
-      Tuple2<S, A> run = run(state);
-      State<S, R> narrowK = mapper.andThen(StateOf::<S, R>toState).apply(run.get2());
-      return narrowK.run(run.get1());
-    };
+    return new FlatMap<>(this, mapper);
   }
 
   @Override
@@ -51,27 +81,27 @@ public non-sealed interface State<S, A> extends StateOf<S, A>, Bindable<State<S,
   }
 
   static <S, A> State<S, A> state(Function1<S, Tuple2<S, A>> runState) {
-    return runState::apply;
+    return new Access<>(state -> new Pure<>(runState.apply(state)));
   }
 
   static <S, A> State<S, A> pure(A value) {
-    return state -> Tuple2.of(state, value);
+    return new Access<>(state -> new Pure<>(Tuple.of(state, value)));
   }
 
   static <S> State<S, S> get() {
-    return state -> Tuple2.of(state, state);
+    return new Access<>(state -> pure(state));
   }
 
   static <S> State<S, Unit> set(S value) {
-    return state -> Tuple2.of(value, unit());
+    return new Access<>(state -> new Pure<>(Tuple2.of(value, unit())));
   }
 
   static <S> State<S, Unit> modify(Operator1<S> mapper) {
-    return state -> Tuple2.of(mapper.apply(state), unit());
+    return new Access<>(state -> new Pure<>(Tuple2.of(mapper.apply(state), unit())));
   }
 
   static <S, A> State<S, A> inspect(Function1<? super S, ? extends A> mapper) {
-    return state -> Tuple2.of(state, mapper.apply(state));
+    return new Access<>(state -> new Pure<>(Tuple2.of(state, mapper.apply(state))));
   }
 
   static <S, A> State<S, Sequence<A>> traverse(Sequence<State<S, A>> states) {
