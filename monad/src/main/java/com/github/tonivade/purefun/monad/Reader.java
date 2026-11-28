@@ -4,6 +4,8 @@
  */
 package com.github.tonivade.purefun.monad;
 
+import static com.github.tonivade.purefun.core.Function1.identity;
+
 import com.github.tonivade.purefun.HigherKind;
 import com.github.tonivade.purefun.Kind;
 import com.github.tonivade.purefun.core.Bindable;
@@ -64,7 +66,7 @@ public sealed interface Reader<R, A> extends ReaderOf<R, A>, Bindable<Reader<R, 
   }
 
   static <R> Reader<R, R> env() {
-    return reader(reader -> reader);
+    return reader(identity());
   }
 
   static <R, A> Reader<R, A> pure(A value) {

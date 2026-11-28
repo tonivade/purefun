@@ -21,48 +21,10 @@ import java.util.Deque;
 @HigherKind
 public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, ?>, A> {
 
-  record Pure<L, A>(
-      Monoid<L> monoid, Tuple2<L, A> value) implements Writer<L, A> {}
-  record Access<L, A>(
-      Monoid<L> monoid,
-      Function1<? super L, ? extends Kind<Writer<L, ?>, A>> mapper) implements Writer<L, A> {}
-  record FlatMap<L, A, B>(
-      Monoid<L> monoid,
-      Kind<Writer<L, ?>, A> current,
-      Function1<? super A, ? extends Kind<Writer<L, ?>, ? extends B>> mapper) implements Writer<L, B> {}
-
   Monoid<L> monoid();
 
-  @SuppressWarnings("unchecked")
   default Tuple2<L, A> value() {
-    Writer<L, ?> current = this;
-    Deque<Function1<Object, Kind<Writer<L, ?>, ?>>> stack = new ArrayDeque<>();
-    L log = monoid().zero();
-
-    while (true) {
-      switch (current) {
-
-        case Pure(var ignore, var value) -> {
-          log = monoid().combine(log, value.get1());
-
-          if (stack.isEmpty()) {
-            return (Tuple2<L, A>) Tuple.of(log, value.get2());
-          }
-
-          current = WriterOf.toWriter(
-              stack.pop().apply(value.get2()));
-        }
-
-        case FlatMap(var ignore, var next, var mapper) -> {
-          stack.push((Function1<Object, Kind<Writer<L, ?>, ?>>) mapper);
-          current = WriterOf.toWriter(next);
-        }
-
-        case Access(var ignore, var run) -> {
-          current = WriterOf.toWriter(run.apply(log));
-        }
-      }
-    }
+    return evaluate(this);
   }
 
   default A getValue() {
@@ -90,15 +52,42 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
     return mapLog(monoid(), cons(monoid().zero()));
   }
 
-  default <V, R> Writer<V, R> bimap(Monoid<V> monoidV,
-                                    Function1<? super L, ? extends V> mapper1,
-                                    Function1<? super A, ? extends R> mapper2) {
-    return writer(monoidV, value().map(mapper1, mapper2));
+  default <V, R> Writer<V, R> bimap(
+      Monoid<V> monoidV,
+      Function1<? super L, ? extends V> mapper1,
+      Function1<? super A, ? extends R> mapper2) {
+    return new Bind<>(
+        monoidV, this, result -> new Pure<>(monoidV, result.map(mapper1, mapper2)));
   }
 
   @Override
-  default <B> Writer<L, B> flatMap(Function1<? super A, ? extends Kind<Writer<L, ?>, ? extends B>> mapper) {
-    return new FlatMap<>(monoid(), this, mapper);
+  default <B> Writer<L, B> flatMap(
+      Function1<? super A, ? extends Kind<Writer<L, ?>, ? extends B>> mapper) {
+
+    return new Bind<>(
+        monoid(),
+        this,
+        result -> {
+          Writer<L, B> next =
+              mapper.andThen(WriterOf::<L, B>toWriter)
+                  .apply(result.get2());
+
+          return new Bind<>(
+              monoid(),
+              next,
+              nextResult -> new Pure<>(
+                  monoid(),
+                  Tuple.of(
+                      monoid().combine(
+                          result.get1(),
+                          nextResult.get1()
+                      ),
+                      nextResult.get2()
+                  )
+              )
+          );
+        }
+    );
   }
 
   @Override
@@ -107,10 +96,45 @@ public sealed interface Writer<L, A> extends WriterOf<L, A>, Bindable<Writer<L, 
   }
 
   static <L, A> Writer<L, A> pure(Monoid<L> monoid, A value) {
-    return new Pure<>(monoid, Tuple.of(monoid.zero(), value));
+    return writer(monoid, Tuple.of(monoid.zero(), value));
   }
 
   static <L, A> Writer<L, A> writer(Monoid<L> monoid, Tuple2<L, A> value) {
-    return new Access<>(monoid, ignore -> new Pure<>(monoid, value));
+    return new Pure<>(monoid, value);
+  }
+
+  record Pure<L, A>(
+      Monoid<L> monoid,
+      Tuple2<L, A> result) implements Writer<L, A> {}
+
+  record Bind<L, A, R, B>(
+      Monoid<R> monoid,
+      Writer<L, A> source,
+      Function1<Tuple2<L, A>, Writer<R, B>> next) implements Writer<R, B> {}
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static <L, A> Tuple2<L, A> evaluate(Writer<L, A> writer) {
+
+    Writer<?, ?> current = writer;
+
+    Deque<Function1<Tuple2<Object, Object>, Writer<?, ?>>> stack = new ArrayDeque<>();
+
+    while (true) {
+      switch (current) {
+        case Pure<?, ?> pure -> {
+          Tuple2<Object, Object> result = (Tuple2<Object, Object>) pure.result();
+
+          if (stack.isEmpty()) {
+            return (Tuple2<L, A>) result;
+          }
+
+          current = stack.pop().apply(result);
+        }
+        case Bind<?, ?, ?, ?> bind -> {
+          stack.push((Function1) bind.next());
+          current = bind.source();
+        }
+      }
+    }
   }
 }

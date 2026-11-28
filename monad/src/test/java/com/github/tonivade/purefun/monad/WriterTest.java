@@ -7,12 +7,15 @@ package com.github.tonivade.purefun.monad;
 import static com.github.tonivade.purefun.data.Sequence.listOf;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.github.tonivade.purefun.core.Tuple;
+import com.github.tonivade.purefun.data.ImmutableList;
 import com.github.tonivade.purefun.data.Sequence;
 import com.github.tonivade.purefun.instances.SequenceInstances;
+import com.github.tonivade.purefun.typeclasses.Monoid;
+
+import org.junit.jupiter.api.Test;
 
 public class WriterTest {
 
@@ -24,6 +27,40 @@ public class WriterTest {
 
     assertAll(() -> assertEquals(Integer.valueOf(20), writer.getValue()),
               () -> assertEquals(listOf("add 5", "plus 2"), writer.getLog()));
+  }
+
+  @Test
+  void shouldMapLog() {
+    Monoid<String> stringMonoid = Monoid.string();
+
+    Monoid<ImmutableList<String>> listMonoid = Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<String, Integer> writer = Writer.writer(stringMonoid, Tuple.of("hello", 10));
+
+    Writer<ImmutableList<String>, Integer> result =
+        writer.mapLog(listMonoid, ImmutableList::of).append(ImmutableList.of("other"));
+
+    assertAll(
+        () -> assertEquals(ImmutableList.of("hello", "other"), result.getLog()),
+        () -> assertEquals(10, result.getValue()),
+        () -> assertSame(listMonoid, result.monoid()));
+  }
+
+  @Test
+  void shouldBimap() {
+    Monoid<String> stringMonoid = Monoid.string();
+
+    Monoid<ImmutableList<String>> listMonoid = Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<String, Integer> writer = Writer.writer(stringMonoid, Tuple.of("hello", 10));
+
+    Writer<ImmutableList<String>, String> result =
+        writer.bimap(listMonoid, ImmutableList::of, Object::toString).append(ImmutableList.of("other"));
+
+    assertAll(
+        () -> assertEquals(ImmutableList.of("hello", "other"), result.getLog()),
+        () -> assertEquals("10", result.getValue()),
+        () -> assertSame(listMonoid, result.monoid()));
   }
 
   private static <T, A> Writer<Sequence<T>, A> listPure(A value) {
