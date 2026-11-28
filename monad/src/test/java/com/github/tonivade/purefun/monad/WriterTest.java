@@ -145,6 +145,44 @@ public class WriterTest {
     );
   }
 
+  @Test
+  void shouldMapLogMultipleTimes() {
+    Monoid<String> stringMonoid = Monoid.string();
+    Monoid<ImmutableList<String>> listMonoid =
+        Monoid.of(ImmutableList.empty(), ImmutableList::appendAll);
+
+    Writer<String, Integer> writer =
+        Writer.writer(stringMonoid, Tuple.of("hello", 10));
+
+    Writer<ImmutableList<String>, Integer> first =
+        writer.mapLog(listMonoid, ImmutableList::of);
+
+    Writer<String, Integer> second =
+        first.mapLog(stringMonoid, list -> String.join(",", list));
+
+    assertEquals("hello", second.getLog());
+    assertEquals(10, second.getValue());
+  }
+
+  @Test
+  void shouldBeStackSafe() {
+    Writer<String, Integer> writer = Writer.pure(Monoid.string(), 0);
+
+    for (int i = 0; i < 100_000; i++) {
+      writer = writer.flatMap(
+          value -> Writer.writer(
+              Monoid.string(),
+              Tuple.of("x", value + 1)
+          )
+      );
+    }
+
+    var result = writer.value();
+
+    assertEquals(100_000, result.get2());
+    assertEquals(100_000, result.get1().length());
+  }
+
   private static <T, A> Writer<Sequence<T>, A> listPure(A value) {
     return Writer.pure(SequenceInstances.monoid(), value);
   }
