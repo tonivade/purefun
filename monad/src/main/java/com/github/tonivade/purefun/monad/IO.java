@@ -49,7 +49,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
   sealed interface Frame {
     record FlatMapFrame(Function1<Object, IO<?>> mapper) implements Frame {}
-    record RecoverFrame(Function1<Throwable, IO<?>> mapper) implements Frame {}
+    record RecoverFrame(PartialFunction1<Throwable, IO<?>> mapper) implements Frame {}
   }
 
   default T unsafeRunSync() {
@@ -87,7 +87,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
           }
 
           case Failure<?> failure -> {
-            return Try.failure(failure.error);
+            return sneakyThrow(failure.error);
           }
 
           case FlatMapped<?, ?> flatMapped -> {
@@ -96,7 +96,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
           }
 
           case Recover<?> recover -> {
-            stack.push(new RecoverFrame((Function1<Throwable, IO<?>>) recover.mapper));
+            stack.push(new RecoverFrame((PartialFunction1<Throwable, IO<?>>)recover.mapper));
             current = IOOf.toIO(recover.current);
           }
 
@@ -106,7 +106,9 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
           case Async<?> async -> {
             var promise = Promise.make();
-            current = IOOf.toIO(async.callback.apply(promise::complete));
+            // TODO: what to do with the returned program?
+            async.callback.apply(promise::complete);
+            current = promise.await().fold(IO::raiseError, IO::pure);
           }
 
           case Forked<?> forked -> {
@@ -121,11 +123,14 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
             case null -> {
               return Try.failure(t);
             }
-            case RecoverFrame(var mapper) -> {
+            case RecoverFrame(var mapper) when mapper.isDefinedAt(t) -> {
               current = new Suspend<>(() -> mapper.apply(t));
               resumed = true;
             }
-            case FlatMapFrame flatmap -> {
+            case RecoverFrame recover -> {
+              // nothing to do: skipped
+            }
+            case FlatMapFrame flatMap -> {
               // nothing to do: skipped
             }
           }
@@ -378,12 +383,15 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     });
   }
 
-  static <T, R> IO<R> bracket(Kind<IO<?>, ? extends T> acquire,
-      Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use, Consumer1<? super T> release) {
+  static <T, R> IO<R> bracket(
+      Kind<IO<?>, ? extends T> acquire,
+      Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use,
+      Consumer1<? super T> release) {
     return bracket(acquire, use, release.asFunction().andThen(IO::pure));
   }
 
-  static <T extends AutoCloseable, R> IO<R> bracket(Kind<IO<?>, ? extends T> acquire,
+  static <T extends AutoCloseable, R> IO<R> bracket(
+      Kind<IO<?>, ? extends T> acquire,
       Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use) {
     return bracket(acquire, use, AutoCloseable::close);
   }
@@ -395,12 +403,8 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <A> IO<Sequence<A>> traverse(Sequence<? extends Kind<IO<?>, A>> sequence) {
-    return traverse(Future.DEFAULT_EXECUTOR, sequence);
-  }
-
-  static <A> IO<Sequence<A>> traverse(Executor executor, Sequence<? extends Kind<IO<?>, A>> sequence) {
     return sequence.foldLeft(pure(ImmutableList.empty()),
-        (Kind<IO<?>, Sequence<A>> xs, Kind<IO<?>, A> a) -> parMap2(executor, xs, a, Sequence::append));
+        (Kind<IO<?>, Sequence<A>> xs, Kind<IO<?>, A> a) -> map2(xs, a, Sequence::append));
   }
 
   static <A, B, C> IO<C> parMap2(

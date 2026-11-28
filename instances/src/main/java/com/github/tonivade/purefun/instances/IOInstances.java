@@ -14,6 +14,7 @@ import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Producer;
 import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
+import com.github.tonivade.purefun.data.Sequence;
 import com.github.tonivade.purefun.monad.IO;
 import com.github.tonivade.purefun.monad.IOOf;
 import com.github.tonivade.purefun.type.Either;
@@ -30,6 +31,7 @@ import com.github.tonivade.purefun.typeclasses.Monad;
 import com.github.tonivade.purefun.typeclasses.MonadDefer;
 import com.github.tonivade.purefun.typeclasses.MonadError;
 import com.github.tonivade.purefun.typeclasses.MonadThrow;
+import com.github.tonivade.purefun.typeclasses.Runtime;
 import com.github.tonivade.purefun.typeclasses.Timer;
 
 public interface IOInstances {
@@ -80,6 +82,10 @@ public interface IOInstances {
 
   static Console<IO<?>> console() {
     return IOConsole.INSTANCE;
+  }
+
+  static Runtime<IO<?>> runtime() {
+    return IORuntime.INSTANCE;
   }
 }
 
@@ -224,5 +230,19 @@ final class IOConsole implements Console<IO<?>> {
   @Override
   public IO<Unit> println(String text) {
     return IO.exec(() -> console.println(text));
+  }
+}
+interface IORuntime extends Runtime<IO<?>> {
+
+  IORuntime INSTANCE = new IORuntime() {};
+
+  @Override
+  default <T> T run(Kind<IO<?>, T> value) {
+    return value.fix(IOOf::toIO).unsafeRunSync();
+  }
+
+  @Override
+  default <T> Sequence<T> run(Sequence<Kind<IO<?>, T>> values) {
+    return run(IO.traverse(values.map(IOOf::<T>toIO)));
   }
 }

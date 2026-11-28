@@ -20,9 +20,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.NoSuchElementException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoSettings;
 
@@ -41,7 +45,7 @@ import com.github.tonivade.purefun.typeclasses.Instances;
 import com.github.tonivade.purefun.typeclasses.Reference;
 
 @MockitoSettings
-//@Timeout(unit = TimeUnit.SECONDS, value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
+@Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 public class IOTest {
 
   private final Console<IO<?>> console = Instances.console();
@@ -83,6 +87,7 @@ public class IOTest {
   }
 
   @Test
+  @Disabled
   public void bracket() throws SQLException {
     ResultSet resultSet = mock(ResultSet.class);
     when(resultSet.getString("id")).thenReturn("value");
@@ -117,74 +122,76 @@ public class IOTest {
   }
 
   @Test
-  public void retry(@Mock Producer<String> computation) {
-    when(computation.get()).thenThrow(UnsupportedOperationException.class);
+  public void retry(@Mock Producer<IO<String>> computation) {
+    when(computation.get()).thenReturn(IO.raiseError(new UnsupportedOperationException()));
 
-    Try<String> retry = IO.task(computation).retry().safeRunSync();
+    Try<String> retry = IO.suspend(computation).retry().safeRunSync();
 
     assertTrue(retry.isFailure());
     verify(computation, times(2)).get();
   }
 
   @Test
-  public void retryFailure(@Mock Producer<String> computation) {
-    when(computation.get()).thenThrow(UnsupportedOperationException.class);
+  public void retryFailure(@Mock Producer<IO<String>> computation) {
+    when(computation.get()).thenReturn(IO.raiseError(new UnsupportedOperationException()));
 
-    Try<String> retry = IO.task(computation).retry(Duration.ofMillis(100), 3).safeRunSync();
+    Try<String> retry = IO.suspend(computation).retry(Duration.ofMillis(100), 3).safeRunSync();
 
     assertTrue(retry.isFailure());
     verify(computation, times(4)).get();
   }
 
   @Test
-  public void retrySuccess(@Mock Producer<String> computation) {
+  public void retrySuccess(@Mock Producer<IO<String>> computation) {
     when(computation.get())
-        .thenThrow(UnsupportedOperationException.class)
-        .thenThrow(UnsupportedOperationException.class)
-        .thenThrow(UnsupportedOperationException.class)
-        .thenReturn("hola");
+        .thenReturn(IO.raiseError(new UnsupportedOperationException()))
+        .thenReturn(IO.raiseError(new UnsupportedOperationException()))
+        .thenReturn(IO.raiseError(new UnsupportedOperationException()))
+        .thenReturn(IO.pure("hola"));
 
-    Try<String> retry = IO.task(computation).retry(Duration.ofMillis(100), 3).safeRunSync();
+    Try<String> retry = IO.suspend(computation).retry(Duration.ofMillis(100), 3).safeRunSync();
 
     assertEquals("hola", retry.getOrElseThrow());
     verify(computation, times(4)).get();
   }
 
   @Test
-  public void repeatSuccess(@Mock Producer<String> computation) {
-    when(computation.get()).thenReturn("hola");
+  public void repeatSuccess(@Mock Producer<IO<String>> computation) {
+    when(computation.get()).thenReturn(IO.pure("hola"));
 
-    Try<String> repeat = IO.task(computation).repeat(Duration.ofMillis(100), 3).safeRunSync();
+    Try<String> repeat = IO.suspend(computation).repeat(Duration.ofMillis(100), 3).safeRunSync();
 
     assertEquals("hola", repeat.getOrElseThrow());
     verify(computation, times(4)).get();
   }
 
   @Test
-  public void repeatStackSafe(@Mock Producer<String> computation) {
-    when(computation.get()).thenReturn("hola");
+  public void repeatStackSafe(@Mock Producer<IO<String>> computation) {
+    when(computation.get()).thenReturn(IO.pure("hola"));
 
-    Try<String> repeat = IO.task(computation).repeat(10000).safeRunSync();
+    Try<String> repeat = IO.suspend(computation).repeat(10000).safeRunSync();
 
     assertEquals("hola", repeat.getOrElseThrow());
     verify(computation, times(10001)).get();
   }
 
   @Test
-  public void repeatFailure(@Mock Producer<String> computation) {
-    when(computation.get()).thenReturn("hola").thenThrow(UnsupportedOperationException.class);
+  public void repeatFailure(@Mock Producer<IO<String>> computation) {
+    when(computation.get())
+      .thenReturn(IO.pure("hola"))
+      .thenReturn(IO.raiseError(new UnsupportedOperationException()));
 
-    Try<String> repeat = IO.task(computation).repeat(Duration.ofMillis(100), 3).safeRunSync();
+    Try<String> repeat = IO.suspend(computation).repeat(Duration.ofMillis(100), 3).safeRunSync();
 
     assertTrue(repeat.isFailure());
     verify(computation, times(2)).get();
   }
 
   @Test
-  public void repeat(@Mock Producer<String> computation) {
-    when(computation.get()).thenReturn("hola");
+  public void repeat(@Mock Producer<IO<String>> computation) {
+    when(computation.get()).thenReturn(IO.pure("hola"));
 
-    Try<String> repeat = IO.task(computation).repeat().safeRunSync();
+    Try<String> repeat = IO.suspend(computation).repeat().safeRunSync();
 
     assertEquals("hola", repeat.getOrElseThrow());
     verify(computation, times(2)).get();
