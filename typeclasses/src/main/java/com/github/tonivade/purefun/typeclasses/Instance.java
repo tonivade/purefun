@@ -97,10 +97,6 @@ public abstract class Instance<F extends Kind<F, ?>> {
     return load(this, Concurrent.class, params);
   }
 
-  public Runtime<F> runtime(Object...params) {
-    return load(this, Runtime.class, params);
-  }
-
   public Console<F> console(Object...params) {
     return load(this, Console.class, params);
   }

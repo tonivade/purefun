@@ -136,15 +136,6 @@ public final class Instances {
     return concurrent(getClassOf(reified));
   }
 
-  public static <F extends Kind<F, ?>> Runtime<F> runtime(Class<F> type, Object...params) {
-    return new Instance<>(type) {}.runtime(params);
-  }
-
-  @SafeVarargs
-  public static <F extends Kind<F, ?>> Runtime<F> runtime(F...reified) {
-    return runtime(getClassOf(reified));
-  }
-
   public static <F extends Kind<F, ?>> Console<F> console(Class<F> type, Object...params) {
     return new Instance<>(type) {}.console(params);
   }

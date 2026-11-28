@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,15 +21,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.NoSuchElementException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
 
-import com.github.tonivade.purefun.concurrent.Future;
-import com.github.tonivade.purefun.core.Consumer1;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Producer;
 import com.github.tonivade.purefun.core.Tuple2;
@@ -45,7 +44,8 @@ import com.github.tonivade.purefun.typeclasses.Fiber;
 import com.github.tonivade.purefun.typeclasses.Instances;
 import com.github.tonivade.purefun.typeclasses.Reference;
 
-@ExtendWith(MockitoExtension.class)
+@MockitoSettings
+@Timeout(unit = TimeUnit.SECONDS, value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
 public class IOTest {
 
   private final Console<IO<?>> console = Instances.console();
@@ -60,31 +60,6 @@ public class IOTest {
         () -> assertArrayEquals(new String[] { "hola", "mundo" },
             pure.flatMap(string -> IO.task(() -> string.split(" "))).unsafeRunSync()),
         () -> assertEquals(Integer.valueOf(100), pure.andThen(IO.task(() -> 100)).unsafeRunSync()));
-  }
-
-  @Test
-  public void asyncSuccess() {
-    IO<String> async = IO.async(callback -> {
-      System.out.println(Thread.currentThread().threadId());
-      Thread.sleep(100);
-      callback.accept(Try.success("1"));
-    });
-
-    Future<String> foldMap = IO.forked().andThen(async).runAsync();
-
-    assertEquals("1", foldMap.getOrElseThrow());
-  }
-
-  @Test
-  public void asyncFailure() {
-    IO<String> async = IO.async(callback -> {
-      Thread.sleep(100);
-      callback.accept(Try.failure(new UnsupportedOperationException()));
-    });
-
-    Future<String> foldMap = IO.forked().andThen(async).runAsync();
-
-    assertThrows(UnsupportedOperationException.class, foldMap::getOrElseThrow);
   }
 
   @Test
@@ -103,10 +78,10 @@ public class IOTest {
   }
 
   @Test
-  public void safeRunAsync() {
+  public void safeRunSync() {
     IO<ImmutableList<String>> program = currentThreadIO();
 
-    Try<ImmutableList<String>> result = program.runAsync().await(Duration.ofSeconds(1));
+    Try<ImmutableList<String>> result = program.safeRunSync();
 
     assertEquals(Try.success(5), result.map(ImmutableList::size));
   }
@@ -120,22 +95,6 @@ public class IOTest {
 
     assertEquals("value", bracket.unsafeRunSync());
     verify(resultSet).close();
-  }
-
-  @Test
-  public void safeRunAsyncSuccess(@Mock Consumer1<? super Try<? extends String>> callback) {
-    IO.pure("hola").safeRunAsync(callback);
-
-    verify(callback, timeout(1000)).accept(Try.success("hola"));
-  }
-
-  @Test
-  public void unsafeRunAsyncFailure(@Mock Consumer1<? super Try<? extends String>> callback) {
-    RuntimeException error = new RuntimeException();
-
-    IO.<String>raiseError(error).safeRunAsync(callback);
-
-    verify(callback, timeout(1000)).accept(Try.failure(error));
   }
 
   @Test
@@ -250,10 +209,7 @@ public class IOTest {
   public void stackSafety() {
     IO<Integer> sum = sum(100000, 0);
 
-    Future<Integer> futureSum = sum.runAsync();
-
     assertEquals(705082704, sum.unsafeRunSync());
-    assertEquals(Try.success(705082704), futureSum.await(Duration.ofSeconds(1)));
   }
 
   @Test
@@ -315,7 +271,7 @@ public class IOTest {
       .flatMap(hello -> IO.delay(Duration.ofSeconds(1), () -> hello + " toni").fork())
       .flatMap(Fiber::join).fix(IOOf::toIO);
 
-    String orElseThrow = result.runAsync().getOrElseThrow();
+    String orElseThrow = result.unsafeRunSync();
 
     assertEquals("hola toni", orElseThrow);
   }

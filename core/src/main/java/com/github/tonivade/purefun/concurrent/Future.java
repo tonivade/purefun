@@ -31,6 +31,7 @@ import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
 import com.github.tonivade.purefun.data.ImmutableList;
 import com.github.tonivade.purefun.data.Sequence;
+import com.github.tonivade.purefun.type.Either;
 import com.github.tonivade.purefun.type.Try;
 import com.github.tonivade.purefun.type.TryOf;
 
@@ -266,6 +267,19 @@ public sealed interface Future<T> extends FutureOf<T>, Bindable<Future<?>, T> {
   static <T, V, R> Future<R> map2(Future<? extends T> fa, Future<? extends V> fb,
       Function2<? super T, ? super V, ? extends R> mapper) {
     return fb.ap(fa.map(mapper.curried()));
+  }
+
+  static <T, V> Future<Either<T, V>> either(Future<? extends T> fa, Future<? extends V> fb) {
+    var promise = Promise.<Either<T, V>>make();
+    fa.onSuccess(a -> promise.complete(Try.success(Either.left(a))));
+    fb.onSuccess(b -> promise.complete(Try.success(Either.right(b))));
+    fa.onFailure(ta ->
+      fb.onFailure(tb -> {
+        ta.addSuppressed(tb);
+        promise.complete(Try.failure(ta));
+      })
+    );
+    return from(promise);
   }
 
   static <T, V> Future<Tuple2<T, V>> tuple(Future<T> fa, Future<V> fb) {
