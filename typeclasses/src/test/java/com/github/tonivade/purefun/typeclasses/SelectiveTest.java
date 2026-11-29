@@ -4,7 +4,6 @@
  */
 package com.github.tonivade.purefun.typeclasses;
 
-import static com.github.tonivade.purefun.core.Unit.unit;
 import static com.github.tonivade.purefun.data.Sequence.listOf;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,11 +77,11 @@ class SelectiveTest {
   }
 
   @Test
-  void whenS(@Mock Producer<Unit> left, @Mock Producer<Unit> right) {
-    when(left.get()).thenReturn(unit());
+  void whenS(@Mock Producer<IO<Unit>> left, @Mock Producer<IO<Unit>> right) {
+    when(left.get()).thenReturn(IO.unit());
 
-    IO<Unit> io1 = IO.task(left);
-    IO<Unit> io2 = IO.task(right);
+    IO<Unit> io1 = IO.suspend(left);
+    IO<Unit> io2 = IO.suspend(right);
 
     monad.whenS(monad.pure(true), io1).fix(IOOf::toIO).unsafeRunSync();
     monad.whenS(monad.pure(false), io2).fix(IOOf::toIO).unsafeRunSync();

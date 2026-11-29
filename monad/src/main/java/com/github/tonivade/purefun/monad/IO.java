@@ -171,7 +171,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
   @Override
   default <R> IO<R> ap(Kind<IO<?>, ? extends Function1<? super T, ? extends R>> apply) {
-    return parMap2(Future.DEFAULT_EXECUTOR, this, apply, (v, a) -> a.apply(v));
+    return IOOf.toIO(apply).flatMap(function -> map(value -> function.apply(value)));
   }
 
   default IO<Try<T>> attempt() {
@@ -316,7 +316,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <T> IO<T> suspend(Producer<? extends Kind<IO<?>, ? extends T>> lazy) {
-    return new Suspend<>(() -> lazy.get().fix(IOOf::toIO));
+    return new Suspend<>(lazy);
   }
 
   static <T, R> Function1<T, IO<R>> lift(Function1<T, R> task) {
