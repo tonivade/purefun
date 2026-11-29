@@ -29,10 +29,10 @@ public class ReaderTest {
 
   @Test
   void shouldBeStackSafe() {
-    Reader<Integer, Integer> reader = Reader.pure(0);
+    Reader<Integer, Integer> reader = pure(0);
 
     for (int i = 0; i < 100_000; i++) {
-      reader = reader.flatMap(value -> Reader.pure(value + 1));
+      reader = reader.flatMap(value -> pure(value + 1));
     }
 
     assertEquals(100_000, reader.eval(0));
@@ -40,7 +40,7 @@ public class ReaderTest {
 
   @Test
   void shouldBeStackSafeWithEnvironmentAccess() {
-    Reader<Integer, Integer> reader = Reader.pure(0);
+    Reader<Integer, Integer> reader = pure(0);
 
     for (int i = 0; i < 100_000; i++) {
       reader = reader.flatMap(value ->
