@@ -22,9 +22,9 @@ import com.github.tonivade.purefun.typeclasses.Monad;
 public class TaglessTest {
 
   private final Program<State<ImmutableList<String>, ?>> stateProgram =
-      new Program<>(Instances.<State<ImmutableList<String>, ?>>monad(), Instances.console());
+      new Program<State<ImmutableList<String>, ?>>(Instances.monad(), Instances.console());
   private final Program<IO<?>> ioProgram =
-      new Program<>(Instances.<IO<?>>monad(), Instances.console());
+      new Program<IO<?>>(Instances.monad(), Instances.console());
 
   @Test
   public void stateInterpreter() {

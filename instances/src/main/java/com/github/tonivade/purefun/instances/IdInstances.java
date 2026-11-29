@@ -9,6 +9,8 @@ import com.github.tonivade.purefun.Kind;
 import com.github.tonivade.purefun.core.Eq;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Function2;
+import com.github.tonivade.purefun.core.Trampoline;
+import com.github.tonivade.purefun.type.Either;
 import com.github.tonivade.purefun.type.Eval;
 import com.github.tonivade.purefun.type.EvalOf;
 import com.github.tonivade.purefun.type.Id;
@@ -56,7 +58,7 @@ interface IdFunctor extends Functor<Id<?>> {
   IdFunctor INSTANCE = new IdFunctor() {};
 
   @Override
-  default <T, R> Kind<Id<?>, R> map(Kind<Id<?>, ? extends T> value, Function1<? super T, ? extends R> map) {
+  default <T, R> Id<R> map(Kind<Id<?>, ? extends T> value, Function1<? super T, ? extends R> map) {
     return IdOf.toId(value).map(map);
   }
 }
@@ -64,7 +66,7 @@ interface IdFunctor extends Functor<Id<?>> {
 interface IdPure extends Applicative<Id<?>> {
 
   @Override
-  default <T> Kind<Id<?>, T> pure(T value) {
+  default <T> Id<T> pure(T value) {
     return Id.of(value);
   }
 }
@@ -74,7 +76,7 @@ interface IdApplicative extends IdPure {
   IdApplicative INSTANCE = new IdApplicative() {};
 
   @Override
-  default <T, R> Kind<Id<?>, R> ap(Kind<Id<?>, ? extends T> value,
+  default <T, R> Id<R> ap(Kind<Id<?>, ? extends T> value,
       Kind<Id<?>, ? extends Function1<? super T, ? extends R>> apply) {
     return IdOf.toId(value).flatMap(t -> IdOf.toId(apply).map(f -> f.apply(t)));
   }
@@ -85,8 +87,20 @@ interface IdMonad extends IdPure, Monad<Id<?>> {
   IdMonad INSTANCE = new IdMonad() {};
 
   @Override
-  default <T, R> Kind<Id<?>, R> flatMap(Kind<Id<?>, ? extends T> value, Function1<? super T, ? extends Kind<Id<?>, ? extends R>> map) {
+  default <T, R> Id<R> flatMap(Kind<Id<?>, ? extends T> value, Function1<? super T, ? extends Kind<Id<?>, ? extends R>> map) {
     return IdOf.toId(value).flatMap(map.andThen(IdOf::toId));
+  }
+
+  @Override
+  default <T, R> Id<R> tailRecM(T value, Function1<T, ? extends Kind<Id<?>, Either<T, R>>> map) {
+    return IdOf.toId(loop(value, map).run());
+  }
+
+  private <T, R> Trampoline<Kind<Id<?>, R>> loop(T value, Function1<T, ? extends Kind<Id<?>, Either<T, R>>> map) {
+    return switch (map.andThen(IdOf::toId).apply(value)) {
+      case Id<Either<T, R>>(Either.Right<T, R>(var right)) -> Trampoline.done(Id.of(right));
+      case Id<Either<T, R>>(Either.Left<T, R>(var left)) -> Trampoline.more(() -> loop(left, map));
+    };
   }
 }
 
@@ -95,7 +109,7 @@ interface IdComonad extends IdFunctor, Comonad<Id<?>> {
   IdComonad INSTANCE = new IdComonad() {};
 
   @Override
-  default <A, B> Kind<Id<?>, B> coflatMap(Kind<Id<?>, ? extends A> value, Function1<? super Kind<Id<?>, ? extends A>, ? extends B> map) {
+  default <A, B> Id<B> coflatMap(Kind<Id<?>, ? extends A> value, Function1<? super Kind<Id<?>, ? extends A>, ? extends B> map) {
     return Id.of(map.apply(value));
   }
 

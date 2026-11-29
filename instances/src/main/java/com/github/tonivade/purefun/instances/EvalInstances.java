@@ -7,6 +7,7 @@ package com.github.tonivade.purefun.instances;
 import com.github.tonivade.purefun.Kind;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Producer;
+import com.github.tonivade.purefun.type.Either;
 import com.github.tonivade.purefun.type.Eval;
 import com.github.tonivade.purefun.type.EvalOf;
 import com.github.tonivade.purefun.type.Try;
@@ -62,7 +63,7 @@ interface EvalFunctor extends Functor<Eval<?>> {
 interface EvalPure extends Applicative<Eval<?>> {
 
   @Override
-  default <T> Kind<Eval<?>, T> pure(T value) {
+  default <T> Eval<T> pure(T value) {
     return Eval.now(value);
   }
 }
@@ -72,7 +73,7 @@ interface EvalApplicative extends EvalPure {
   EvalApplicative INSTANCE = new EvalApplicative() {};
 
   @Override
-  default <T, R> Kind<Eval<?>, R> ap(Kind<Eval<?>, ? extends T> value,
+  default <T, R> Eval<R> ap(Kind<Eval<?>, ? extends T> value,
       Kind<Eval<?>, ? extends Function1<? super T, ? extends R>> apply) {
     return EvalOf.toEval(value).flatMap(t -> EvalOf.toEval(apply).map(f -> f.apply(t)));
   }
@@ -83,7 +84,7 @@ interface EvalMonad extends EvalPure, Monad<Eval<?>> {
   EvalMonad INSTANCE = new EvalMonad() {};
 
   @Override
-  default <T, R> Kind<Eval<?>, R> flatMap(Kind<Eval<?>, ? extends T> value, Function1<? super T, ? extends Kind<Eval<?>, ? extends R>> map) {
+  default <T, R> Eval<R> flatMap(Kind<Eval<?>, ? extends T> value, Function1<? super T, ? extends Kind<Eval<?>, ? extends R>> map) {
     return EvalOf.toEval(value).flatMap(map.andThen(EvalOf::<R>toEval));
   }
 }
@@ -98,7 +99,7 @@ interface EvalMonadError extends EvalMonad, MonadError<Eval<?>, Throwable> {
   }
 
   @Override
-  default <A> Kind<Eval<?>, A> handleErrorWith(
+  default <A> Eval<A> handleErrorWith(
       Kind<Eval<?>, A> value, Function1<? super Throwable, ? extends Kind<Eval<?>, ? extends A>> handler) {
     Eval<Try<A>> attempt = Eval.always(() -> Try.of(value.fix(EvalOf::toEval)::value));
     return attempt.flatMap(try_ -> try_.fold(handler.andThen(EvalOf::toEval), Eval::now));
@@ -115,7 +116,7 @@ interface EvalComonad extends EvalFunctor, Comonad<Eval<?>> {
   EvalComonad INSTANCE = new EvalComonad() {};
 
   @Override
-  default <A, B> Kind<Eval<?>, B> coflatMap(Kind<Eval<?>, ? extends A> value, Function1<? super Kind<Eval<?>, ? extends A>, ? extends B> map) {
+  default <A, B> Eval<B> coflatMap(Kind<Eval<?>, ? extends A> value, Function1<? super Kind<Eval<?>, ? extends A>, ? extends B> map) {
     return Eval.later(() -> map.apply(value));
   }
 
@@ -130,7 +131,7 @@ interface EvalDefer extends Defer<Eval<?>> {
   EvalDefer INSTANCE = new EvalDefer() {};
 
   @Override
-  default <A> Kind<Eval<?>, A> defer(Producer<? extends Kind<Eval<?>, ? extends A>> defer) {
+  default <A> Eval<A> defer(Producer<? extends Kind<Eval<?>, ? extends A>> defer) {
     return Eval.defer(defer.map(EvalOf::toEval));
   }
 }

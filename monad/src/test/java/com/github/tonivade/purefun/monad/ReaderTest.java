@@ -27,6 +27,30 @@ public class ReaderTest {
     assertEquals("<ABC>", reader.eval(listOf("a", "b", "c")));
   }
 
+  @Test
+  void shouldBeStackSafe() {
+    Reader<Integer, Integer> reader = pure(0);
+
+    for (int i = 0; i < 100_000; i++) {
+      reader = reader.flatMap(value -> pure(value + 1));
+    }
+
+    assertEquals(100_000, reader.eval(0));
+  }
+
+  @Test
+  void shouldBeStackSafeWithEnvironmentAccess() {
+    Reader<Integer, Integer> reader = pure(0);
+
+    for (int i = 0; i < 100_000; i++) {
+      reader = reader.flatMap(value ->
+          Reader.<Integer, Integer>reader(env -> value + env)
+      );
+    }
+
+    assertEquals(100_000_000, reader.eval(1_000));
+  }
+
   private Reader<ImmutableList<String>, String> begin(String str) {
     return pure(str);
   }

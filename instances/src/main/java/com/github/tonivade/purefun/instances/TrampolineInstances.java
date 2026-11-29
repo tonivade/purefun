@@ -38,7 +38,7 @@ interface TrampolineFunctor extends Functor<Trampoline<?>> {
   TrampolineFunctor INSTANCE = new TrampolineFunctor() {};
 
   @Override
-  default <T, R> Kind<Trampoline<?>, R> map(
+  default <T, R> Trampoline<R> map(
       Kind<Trampoline<?>, ? extends T> value, Function1<? super T, ? extends R> mapper) {
     return TrampolineOf.toTrampoline(value).map(mapper);
   }
@@ -47,7 +47,7 @@ interface TrampolineFunctor extends Functor<Trampoline<?>> {
 interface TrampolinePure extends Applicative<Trampoline<?>> {
 
   @Override
-  default <T> Kind<Trampoline<?>, T> pure(T value) {
+  default <T> Trampoline<T> pure(T value) {
     return Trampoline.done(value);
   }
 }
@@ -57,7 +57,7 @@ interface TrampolineApplicative extends TrampolinePure {
   TrampolineApplicative INSTANCE = new TrampolineApplicative() {};
 
   @Override
-  default <T, R> Kind<Trampoline<?>, R> ap(Kind<Trampoline<?>, ? extends T> value,
+  default <T, R> Trampoline<R> ap(Kind<Trampoline<?>, ? extends T> value,
       Kind<Trampoline<?>, ? extends Function1<? super T, ? extends R>> apply) {
     return TrampolineOf.toTrampoline(value).flatMap(t -> TrampolineOf.toTrampoline(apply).map(f -> f.apply(t)));
   }
@@ -68,7 +68,7 @@ interface TrampolineMonad extends TrampolinePure, Monad<Trampoline<?>> {
   TrampolineMonad INSTANCE = new TrampolineMonad() {};
 
   @Override
-  default <T, R> Kind<Trampoline<?>, R> flatMap(Kind<Trampoline<?>, ? extends T> value,
+  default <T, R> Trampoline<R> flatMap(Kind<Trampoline<?>, ? extends T> value,
       Function1<? super T, ? extends Kind<Trampoline<?>, ? extends R>> map) {
     return TrampolineOf.toTrampoline(value).flatMap(map.andThen(TrampolineOf::toTrampoline));
   }
@@ -79,7 +79,7 @@ interface TrampolineDefer extends Defer<Trampoline<?>> {
   TrampolineDefer INSTANCE = new TrampolineDefer() {};
 
   @Override
-  default <A> Kind<Trampoline<?>, A> defer(Producer<? extends Kind<Trampoline<?>, ? extends A>> defer) {
+  default <A> Trampoline<A> defer(Producer<? extends Kind<Trampoline<?>, ? extends A>> defer) {
     return Trampoline.more(() -> defer.get().fix(TrampolineOf::toTrampoline));
   }
 }
