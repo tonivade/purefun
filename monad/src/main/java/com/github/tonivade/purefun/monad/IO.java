@@ -377,10 +377,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
       Kind<IO<?>, ? extends T> acquire,
       Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use,
       Function1<? super T, ? extends Kind<IO<?>, Unit>> release) {
-    return cancellable(callback -> {
-      // TODO
-      return null;
-    });
+    throw new UnsupportedOperationException("not implemented yet");
   }
 
   static <T, R> IO<R> bracket(
@@ -604,12 +601,12 @@ final class IOFiber<T> implements Fiber<IO<?>, T> {
     var ft = toIO(f1).future.map(t -> Tuple.of(t, f2));
     var fu = toIO(f2).future.map(u -> Tuple.of(f1, u));
     var result = Future.either(ft, fu);
-    return IO.async(result::onComplete);
+    return IO.async(r -> result.onComplete(r));
   }
 
   @Override
   public IO<T> join() {
-    return IO.async(future::onComplete);
+    return IO.async(r -> future.onComplete(r));
   }
 
   @Override
