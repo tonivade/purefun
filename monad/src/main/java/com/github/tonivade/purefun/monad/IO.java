@@ -25,6 +25,7 @@ import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
 import com.github.tonivade.purefun.data.ImmutableList;
 import com.github.tonivade.purefun.data.Sequence;
+import com.github.tonivade.purefun.monad.IO.Frame.FinalizerFrame;
 import com.github.tonivade.purefun.monad.IO.Frame.FlatMapFrame;
 import com.github.tonivade.purefun.monad.IO.Frame.RecoverFrame;
 import com.github.tonivade.purefun.type.Either;
@@ -50,6 +51,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   sealed interface Frame {
     record FlatMapFrame(Function1<Object, IO<?>> mapper) implements Frame {}
     record RecoverFrame(PartialFunction1<Throwable, IO<?>> mapper) implements Frame {}
+    record FinalizerFrame(IO<?> finalizer) implements Frame {}
   }
 
   default T unsafeRunSync() {
@@ -77,6 +79,10 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
                 }
                 case FlatMapFrame(var next) -> {
                   current = next.apply(pure.value);
+                  resumed = true;
+                }
+                case FinalizerFrame(var finalizer) -> {
+                  current = finalizer.andThen(pure(pure.value));
                   resumed = true;
                 }
                 case RecoverFrame recover -> {
@@ -115,6 +121,11 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
             var future = Future.later(forked.executor, () -> forked.program.unsafeRunSync());
             current = pure(new IOFiber<>(future));
           }
+
+          case Ensuring<?> ensuring -> {
+            stack.push(new FinalizerFrame(IOOf.toIO(ensuring.finalizer)));
+            current = IOOf.toIO(ensuring.current);
+          }
         }
       } catch (Throwable t) {
         var resumed = false;
@@ -125,6 +136,10 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
             }
             case RecoverFrame(var mapper) when mapper.isDefinedAt(t) -> {
               current = new Suspend<>(() -> mapper.apply(t));
+              resumed = true;
+            }
+            case FinalizerFrame(var finalizer) -> {
+              current = finalizer.andThen(IO.raiseError(t));
               resumed = true;
             }
             case RecoverFrame recover -> {
@@ -187,6 +202,10 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
   default IO<T> recover(Function1<? super Throwable, ? extends T> mapError) {
     return recoverWith(PartialFunction1.of(always(), mapError.andThen(IO::pure)));
+  }
+
+  default IO<T> ensuring(Kind<IO<?>, ?> finalizer) {
+    return new Ensuring<>(this, finalizer);
   }
 
   @SuppressWarnings("unchecked")
@@ -377,7 +396,10 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
       Kind<IO<?>, ? extends T> acquire,
       Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use,
       Function1<? super T, ? extends Kind<IO<?>, Unit>> release) {
-    throw new UnsupportedOperationException("not implemented yet");
+    return IOOf.toIO(acquire).flatMap(resource -> {
+      return use.andThen(IOOf::toIO).apply(resource)
+          .ensuring(release.apply(resource));
+    });
   }
 
   static <T, R> IO<R> bracket(
@@ -554,6 +576,22 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     @Override
     public String toString() {
       return "Recover(" + current + ", ?)";
+    }
+  }
+
+  final class Ensuring<T> implements IO<T> {
+
+    private final Kind<IO<?>, T> current;
+    private final Kind<IO<?>, ?> finalizer;
+
+    public Ensuring(Kind<IO<?>, T> current, Kind<IO<?>, ?> finalizer) {
+      this.current = checkNonNull(current);
+      this.finalizer = checkNonNull(finalizer);
+    }
+
+    @Override
+    public String toString() {
+      return "Ensuring(?, ?)";
     }
   }
 }
