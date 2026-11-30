@@ -41,11 +41,7 @@ public interface IOInstances {
   }
 
   static Applicative<IO<?>> applicative() {
-    return applicative(Future.DEFAULT_EXECUTOR);
-  }
-
-  static Applicative<IO<?>> applicative(Executor executor) {
-    return IOApplicative.instance(executor);
+    return IOApplicative.INSTANCE;
   }
 
   static Monad<IO<?>> monad() {
@@ -109,17 +105,13 @@ interface IOPure extends Applicative<IO<?>> {
 
 interface IOApplicative extends IOPure, Applicative<IO<?>> {
 
-  static IOApplicative instance(Executor executor) {
-    return () -> executor;
-  }
-
-  Executor executor();
+  IOApplicative INSTANCE = new IOApplicative() {};
 
   @Override
   default <T, R> IO<R> ap(Kind<IO<?>, ? extends T> value,
       Kind<IO<?>, ? extends Function1<? super T, ? extends R>> apply) {
     var fix = value.fix(IOOf::<T>toIO);
-    return IO.parMap2(executor(), fix, apply.fix(IOOf::toIO), (v, a) -> a.apply(v));
+    return fix.ap(apply);
   }
 }
 
@@ -232,7 +224,6 @@ final class IOConsole implements Console<IO<?>> {
     return IO.exec(() -> console.println(text));
   }
 }
-
 interface IORuntime extends Runtime<IO<?>> {
 
   IORuntime INSTANCE = new IORuntime() {};
@@ -245,15 +236,5 @@ interface IORuntime extends Runtime<IO<?>> {
   @Override
   default <T> Sequence<T> run(Sequence<Kind<IO<?>, T>> values) {
     return run(IO.traverse(values.map(IOOf::<T>toIO)));
-  }
-
-  @Override
-  default <T> Future<T> parRun(Kind<IO<?>, T> value, Executor executor) {
-    return value.fix(IOOf::<T>toIO).runAsync(executor);
-  }
-
-  @Override
-  default <T> Future<Sequence<T>> parRun(Sequence<Kind<IO<?>, T>> values, Executor executor) {
-    return parRun(IO.traverse(values.map(IOOf::<T>toIO)), executor);
   }
 }

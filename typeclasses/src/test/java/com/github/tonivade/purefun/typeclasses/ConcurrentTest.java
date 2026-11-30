@@ -14,8 +14,6 @@ import org.junit.jupiter.api.Test;
 
 public class ConcurrentTest {
 
-  private static final Duration TIMEOUT = Duration.ofSeconds(3);
-
   @Test
   public void ioRaceA() {
     Concurrent<IO<?>> concurrent = Instances.concurrent();
@@ -24,7 +22,7 @@ public class ConcurrentTest {
         IO.delay(Duration.ofMillis(10), () -> 10),
         IO.delay(Duration.ofMillis(100), () -> "b"));
 
-    Either<Integer, String> orElseThrow = race.fix(IOOf::toIO).runAsync().await(TIMEOUT).getOrElseThrow();
+    Either<Integer, String> orElseThrow = race.fix(IOOf::toIO).unsafeRunSync();
 
     assertEquals(Either.left(10), orElseThrow);
   }
@@ -37,7 +35,7 @@ public class ConcurrentTest {
         IO.delay(Duration.ofMillis(100), () -> 10),
         IO.delay(Duration.ofMillis(10), () -> "b"));
 
-    Either<Integer, String> orElseThrow = race.fix(IOOf::toIO).runAsync().await(TIMEOUT).getOrElseThrow();
+    Either<Integer, String> orElseThrow = race.fix(IOOf::toIO).unsafeRunSync();
 
     assertEquals(Either.right("b"), orElseThrow);
   }
