@@ -2,14 +2,14 @@
  * Copyright (c) 2018-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.purefun.typeclasses;
+package com.github.tonivade.purefun.tests;
 
 import static com.github.tonivade.purefun.data.ImmutableList.empty;
 import static com.github.tonivade.purefun.data.Sequence.listOf;
 import static com.github.tonivade.purefun.laws.FoldableLaws.verifyLaws;
-import static com.github.tonivade.purefun.type.Eval.now;
 import static com.github.tonivade.purefun.typeclasses.Foldable.compose;
 import static com.github.tonivade.purefun.typeclasses.Nested.nest;
+import static com.github.tonivade.purefun.type.Eval.now;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -28,6 +28,9 @@ import com.github.tonivade.purefun.type.Either;
 import com.github.tonivade.purefun.type.Id;
 import com.github.tonivade.purefun.type.Option;
 import com.github.tonivade.purefun.type.Try;
+import com.github.tonivade.purefun.typeclasses.Foldable;
+import com.github.tonivade.purefun.typeclasses.Monoid;
+import com.github.tonivade.purefun.typeclasses.Nested;
 
 public class FoldableTest {
 

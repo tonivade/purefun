@@ -63,9 +63,15 @@ allprojects {
   jacoco {
     toolVersion = "0.8.14"
   }
-
-  javadoc.options {
-    addStringOption('-release', '21')
+  
+  javadoc {
+    modularity.inferModulePath = false
+    
+    options {
+      addStringOption('-release', '21')
+    }
+    
+    exclude "module-info.java"
   }
 
   compileJava {
@@ -98,6 +104,8 @@ subprojects {
     
     withJavadocJar()
     withSourcesJar()
+    
+    modularity.inferModulePath = true
   }
 
   test {

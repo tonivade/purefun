@@ -2,7 +2,7 @@
  * Copyright (c) 2018-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.purefun.typeclasses;
+package com.github.tonivade.purefun.tests;
 
 import static com.github.tonivade.purefun.data.Sequence.listOf;
 import static com.github.tonivade.purefun.laws.AlternativeLaws.verifyLaws;
@@ -16,6 +16,7 @@ import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.data.Sequence;
 import com.github.tonivade.purefun.instances.OptionInstances;
 import com.github.tonivade.purefun.instances.SequenceInstances;
+import com.github.tonivade.purefun.typeclasses.Alternative;
 
 public class AlternativeTest {
 
