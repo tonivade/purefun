@@ -4,8 +4,9 @@ module com.github.tonivade.purefun.core {
   exports com.github.tonivade.purefun.core;
   exports com.github.tonivade.purefun.type;
 
+  requires java.compiler;
+
   requires transitive com.github.tonivade.purefun.annotation;
-  requires transitive java.compiler;
   requires transitive org.pcollections;
   requires transitive static org.jspecify;
 }
