@@ -1,5 +1,5 @@
 dependencies {
-  api(libs.jspecify)
+  compileOnlyApi(libs.jspecify)
   implementation projects.purefunAnnotation
   testImplementation libs.compileTesting
 }
