@@ -2,7 +2,35 @@ dependencies {
   annotationProcessor projects.purefunProcessor
   api projects.purefunCore
   api projects.purefunTypeclasses
-  implementation projects.purefunMonad
-  implementation projects.purefunFree
-  implementation projects.purefunTransformer
+  api projects.purefunMonad
+  api projects.purefunFree
+  api projects.purefunTransformer
+}
+
+// Small modular application that only requires purefun.instances, compiled and run on the
+// module path to verify the module descriptors from the point of view of a consumer.
+sourceSets {
+  moduleTest
+}
+
+dependencies {
+  moduleTestImplementation projects.purefunInstances
+  moduleTestAnnotationProcessor projects.purefunProcessor
+}
+
+compileModuleTestJava {
+  options.release = 21
+}
+
+def moduleTest = tasks.register('moduleTest', JavaExec) {
+  description = 'Runs a modular consumer application on the module path.'
+  group = 'verification'
+  classpath = sourceSets.moduleTest.runtimeClasspath
+  mainModule = 'com.github.tonivade.purefun.moduletest'
+  mainClass = 'com.github.tonivade.purefun.moduletest.Main'
+  javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
+tasks.named('check') {
+  dependsOn moduleTest
 }
