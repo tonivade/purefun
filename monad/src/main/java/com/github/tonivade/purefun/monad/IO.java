@@ -8,17 +8,8 @@ import static com.github.tonivade.purefun.core.Function1.identity;
 import static com.github.tonivade.purefun.core.Matcher1.always;
 import static com.github.tonivade.purefun.core.Precondition.checkNonNull;
 
-import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
-
 import com.github.tonivade.purefun.HigherKind;
 import com.github.tonivade.purefun.Kind;
-import org.jspecify.annotations.Nullable;
 import com.github.tonivade.purefun.concurrent.Future;
 import com.github.tonivade.purefun.concurrent.Promise;
 import com.github.tonivade.purefun.core.CheckedRunnable;
@@ -26,7 +17,6 @@ import com.github.tonivade.purefun.core.Consumer1;
 import com.github.tonivade.purefun.core.Effect;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.core.Function2;
-import com.github.tonivade.purefun.core.Operator1;
 import com.github.tonivade.purefun.core.PartialFunction1;
 import com.github.tonivade.purefun.core.Producer;
 import com.github.tonivade.purefun.core.Recoverable;
@@ -34,40 +24,134 @@ import com.github.tonivade.purefun.core.Tuple;
 import com.github.tonivade.purefun.core.Tuple2;
 import com.github.tonivade.purefun.core.Unit;
 import com.github.tonivade.purefun.data.ImmutableList;
-import com.github.tonivade.purefun.data.ImmutableMap;
 import com.github.tonivade.purefun.data.Sequence;
+import com.github.tonivade.purefun.monad.IO.Frame.FinalizerFrame;
+import com.github.tonivade.purefun.monad.IO.Frame.FlatMapFrame;
+import com.github.tonivade.purefun.monad.IO.Frame.RecoverFrame;
 import com.github.tonivade.purefun.type.Either;
 import com.github.tonivade.purefun.type.Option;
 import com.github.tonivade.purefun.type.Try;
 import com.github.tonivade.purefun.typeclasses.Fiber;
+
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @HigherKind
 public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
   IO<Unit> UNIT = pure(Unit.unit());
 
-  default Future<T> runAsync() {
-    return Future.from(runAsync(this, IOConnection.UNCANCELLABLE));
-  }
-
-  default Future<T> runAsync(Executor executor) {
-    return forked(executor).andThen(this).runAsync();
+  sealed interface Frame {
+    record FlatMapFrame(Function1<Object, IO<?>> mapper) implements Frame {}
+    record RecoverFrame(PartialFunction1<Throwable, IO<?>> mapper) implements Frame {}
+    record FinalizerFrame(IO<?> finalizer) implements Frame {}
   }
 
   default T unsafeRunSync() {
     return safeRunSync().getOrElseThrow();
   }
 
+  @SuppressWarnings("unchecked")
   default Try<T> safeRunSync() {
-    return runAsync().await();
-  }
+    IO<?> current = this;
+    Deque<Frame> stack = new ArrayDeque<>();
 
-  default void safeRunAsync(Consumer1<? super Try<? extends T>> callback) {
-    safeRunAsync(Future.DEFAULT_EXECUTOR, callback);
-  }
+    while (true) {
+      try {
+        switch (current) {
+          case null -> {
+            return Try.failure(new NullPointerException());
+          }
 
-  default void safeRunAsync(Executor executor, Consumer1<? super Try<? extends T>> callback) {
-    runAsync(executor).onComplete(callback);
+          case Pure<?> pure -> {
+            boolean resumed = false;
+            while(!resumed) {
+              switch (stack.poll()) {
+                case null -> {
+                  return Try.success((T) pure.value);
+                }
+                case FlatMapFrame(var next) -> {
+                  current = next.apply(pure.value);
+                  resumed = true;
+                }
+                case FinalizerFrame(var finalizer) -> {
+                  current = finalizer.andThen(pure(pure.value));
+                  resumed = true;
+                }
+                case RecoverFrame recover -> {
+                  // nothing to do: skip
+                }
+              }
+            }
+          }
+
+          case Failure<?> failure -> {
+            return sneakyThrow(failure.error);
+          }
+
+          case FlatMapped<?, ?> flatMapped -> {
+            stack.push(new FlatMapFrame((Function1<Object, IO<?>>) flatMapped.next));
+            current = IOOf.toIO(flatMapped.current);
+          }
+
+          case Recover<?> recover -> {
+            stack.push(new RecoverFrame((PartialFunction1<Throwable, IO<?>>)recover.mapper));
+            current = IOOf.toIO(recover.current);
+          }
+
+          case Suspend<?> suspend -> {
+            current = IOOf.toIO(suspend.lazy.get());
+          }
+
+          case Async<?> async -> {
+            var promise = Promise.make();
+            // TODO: what to do with the returned program?
+            async.callback.apply(promise::complete);
+            current = promise.await().fold(IO::raiseError, IO::pure);
+          }
+
+          case Forked<?> forked -> {
+            var future = Future.later(forked.executor, () -> forked.program.unsafeRunSync());
+            current = pure(new IOFiber<>(future));
+          }
+
+          case Ensuring<?> ensuring -> {
+            stack.push(new FinalizerFrame(IOOf.toIO(ensuring.finalizer)));
+            current = IOOf.toIO(ensuring.current);
+          }
+        }
+      } catch (Throwable t) {
+        var resumed = false;
+        while (!resumed) {
+          switch (stack.poll()) {
+            case null -> {
+              return Try.failure(t);
+            }
+            case RecoverFrame(var mapper) when mapper.isDefinedAt(t) -> {
+              current = new Suspend<>(() -> mapper.apply(t));
+              resumed = true;
+            }
+            case FinalizerFrame(var finalizer) -> {
+              current = finalizer.andThen(IO.raiseError(t));
+              resumed = true;
+            }
+            case RecoverFrame recover -> {
+              // nothing to do: skipped
+            }
+            case FlatMapFrame flatMap -> {
+              // nothing to do: skipped
+            }
+          }
+        }
+      }
+    }
   }
 
   @Override
@@ -87,7 +171,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
 
   @Override
   default <R> IO<R> ap(Kind<IO<?>, ? extends Function1<? super T, ? extends R>> apply) {
-    return parMap2(Future.DEFAULT_EXECUTOR, this, apply, (v, a) -> a.apply(v));
+    return IOOf.toIO(apply).flatMap(function -> map(value -> function.apply(value)));
   }
 
   default IO<Try<T>> attempt() {
@@ -98,23 +182,30 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     return attempt().map(Try::toEither);
   }
 
-  default <L, R> IO<Either<L, R>> either(Function1<? super Throwable, ? extends L> mapError,
-                                         Function1<? super T, ? extends R> mapper) {
+  default <L, R> IO<Either<L, R>> either(
+      Function1<? super Throwable, ? extends L> mapError,
+      Function1<? super T, ? extends R> mapper) {
     return either().map(either -> either.bimap(mapError, mapper));
   }
 
-  default <R> IO<R> redeem(Function1<? super Throwable, ? extends R> mapError,
-                           Function1<? super T, ? extends R> mapper) {
+  default <R> IO<R> redeem(
+      Function1<? super Throwable, ? extends R> mapError,
+      Function1<? super T, ? extends R> mapper) {
     return attempt().map(result -> result.fold(mapError, mapper));
   }
 
-  default <R> IO<R> redeemWith(Function1<? super Throwable, ? extends Kind<IO<?>, ? extends R>> mapError,
-                               Function1<? super T, ? extends Kind<IO<?>, ? extends R>> mapper) {
+  default <R> IO<R> redeemWith(
+      Function1<? super Throwable, ? extends Kind<IO<?>, ? extends R>> mapError,
+      Function1<? super T, ? extends Kind<IO<?>, ? extends R>> mapper) {
     return attempt().flatMap(result -> result.fold(mapError, mapper));
   }
 
   default IO<T> recover(Function1<? super Throwable, ? extends T> mapError) {
     return recoverWith(PartialFunction1.of(always(), mapError.andThen(IO::pure)));
+  }
+
+  default IO<T> ensuring(Kind<IO<?>, ?> finalizer) {
+    return new Ensuring<>(this, finalizer);
   }
 
   @SuppressWarnings("unchecked")
@@ -133,15 +224,11 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   default IO<Fiber<IO<?>, T>> fork() {
-    return async(callback -> {
-      IOConnection connection = IOConnection.cancellable();
-      Promise<T> promise = runAsync(this, connection);
+    return fork(Future.DEFAULT_EXECUTOR);
+  }
 
-      IO<T> join = fromPromise(promise);
-      IO<Unit> cancel = exec(connection::cancel);
-
-      callback.accept(Try.success(Fiber.of(join, cancel)));
-    });
+  default IO<Fiber<IO<?>, T>> fork(Executor executor) {
+    return new Forked<>(this, executor);
   }
 
   @Override
@@ -210,30 +297,14 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <A, B> IO<Either<Tuple2<A, Fiber<IO<?>, B>>, Tuple2<Fiber<IO<?>, A>, B>>> racePair(
-      Executor executor, Kind<IO<?>, ? extends A> fa, Kind<IO<?>, ? extends B> fb) {
-    return cancellable(callback -> {
-
-      IOConnection connection1 = IOConnection.cancellable();
-      IOConnection connection2 = IOConnection.cancellable();
-
-      Promise<A> promiseA = runAsync(IO.forked(executor).andThen(fa), connection1);
-      Promise<B> promiseB = runAsync(IO.forked(executor).andThen(fb), connection2);
-
-      promiseA.onComplete(result -> callback.accept(
-          result.map(a -> Either.left(
-              Tuple.of(a, Fiber.of(IO.fromPromise(promiseB), IO.exec(connection2::cancel)))))));
-      promiseB .onComplete(result -> callback.accept(
-          result.map(b -> Either.right(
-              Tuple.of(Fiber.of(IO.fromPromise(promiseA), IO.exec(connection1::cancel)), b)))));
-
-      return IO.exec(() -> {
-        try {
-          connection1.cancel();
-        } finally {
-          connection2.cancel();
-        }
-      });
-    });
+      Executor executor,
+      Kind<IO<?>, ? extends A> fa,
+      Kind<IO<?>, ? extends B> fb) {
+    return map2(
+        fa.fix(IOOf::<A>toIO).fork(executor),
+        fb.fix(IOOf::<B>toIO).fork(executor),
+        IOFiber::racePair)
+        .flatMap(identity());
   }
 
   static <T> IO<T> raiseError(Throwable error) {
@@ -245,7 +316,7 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <T> IO<T> suspend(Producer<? extends Kind<IO<?>, ? extends T>> lazy) {
-    return new Suspend<>(() -> lazy.get().fix(IOOf::toIO));
+    return new Suspend<>(lazy);
   }
 
   static <T, R> Function1<T, IO<R>> lift(Function1<T, R> task) {
@@ -302,19 +373,11 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <T> IO<T> task(Producer<? extends T> producer) {
-    return new Delay<>(producer);
+    return suspend(producer.andThen(IO::pure));
   }
 
   static <T> IO<T> never() {
     return async(callback -> {});
-  }
-
-  static IO<Unit> forked() {
-    return forked(Future.DEFAULT_EXECUTOR);
-  }
-
-  static IO<Unit> forked(Executor executor) {
-    return async(callback -> executor.execute(() -> callback.accept(Try.success(Unit.unit()))));
   }
 
   static <T> IO<T> async(Consumer1<Consumer1<? super Try<? extends T>>> callback) {
@@ -325,22 +388,6 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     return new Async<>(callback);
   }
 
-  static <A, T> IO<Function1<A, IO<T>>> memoize(Function1<A, IO<T>> function) {
-    return memoize(Future.DEFAULT_EXECUTOR, function);
-  }
-
-  static <A, T> IO<Function1<A, IO<T>>> memoize(Executor executor, Function1<A, IO<T>> function) {
-    var ref = Ref.make(ImmutableMap.<A, Promise<T>>empty());
-    return ref.map(r -> {
-      Function1<A, IO<IO<T>>> result = a -> r.modify(map -> map.get(a).fold(() -> {
-        Promise<T> promise = Promise.make();
-        function.apply(a).safeRunAsync(executor, promise::tryComplete);
-        return Tuple.of(IO.fromPromise(promise), map.put(a, promise));
-      }, promise -> Tuple.of(IO.fromPromise(promise), map)));
-      return result.andThen(io -> io.flatMap(identity()));
-    });
-  }
-
   static IO<Unit> unit() {
     return UNIT;
   }
@@ -349,29 +396,21 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
       Kind<IO<?>, ? extends T> acquire,
       Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use,
       Function1<? super T, ? extends Kind<IO<?>, Unit>> release) {
-    return cancellable(callback -> {
-
-      IOConnection cancellable = IOConnection.cancellable();
-
-      Promise<? extends T> promise = runAsync(acquire, cancellable);
-
-      promise
-        .onFailure(error -> callback.accept(Try.failure(error)))
-        .onSuccess(resource -> runAsync(use.apply(resource), cancellable)
-          .onComplete(result -> runAsync(release.apply(resource), cancellable)
-            .onComplete(ignore -> callback.accept(result))
-        ));
-
-      return IO.exec(cancellable::cancel);
+    return IOOf.toIO(acquire).flatMap(resource -> {
+      return use.andThen(IOOf::toIO).apply(resource)
+          .ensuring(release.apply(resource));
     });
   }
 
-  static <T, R> IO<R> bracket(Kind<IO<?>, ? extends T> acquire,
-      Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use, Consumer1<? super T> release) {
+  static <T, R> IO<R> bracket(
+      Kind<IO<?>, ? extends T> acquire,
+      Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use,
+      Consumer1<? super T> release) {
     return bracket(acquire, use, release.asFunction().andThen(IO::pure));
   }
 
-  static <T extends AutoCloseable, R> IO<R> bracket(Kind<IO<?>, ? extends T> acquire,
+  static <T extends AutoCloseable, R> IO<R> bracket(
+      Kind<IO<?>, ? extends T> acquire,
       Function1<? super T, ? extends Kind<IO<?>, ? extends R>> use) {
     return bracket(acquire, use, AutoCloseable::close);
   }
@@ -383,144 +422,38 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
   }
 
   static <A> IO<Sequence<A>> traverse(Sequence<? extends Kind<IO<?>, A>> sequence) {
-    return traverse(Future.DEFAULT_EXECUTOR, sequence);
-  }
-
-  static <A> IO<Sequence<A>> traverse(Executor executor, Sequence<? extends Kind<IO<?>, A>> sequence) {
     return sequence.foldLeft(pure(ImmutableList.empty()),
-        (Kind<IO<?>, Sequence<A>> xs, Kind<IO<?>, A> a) -> parMap2(executor, xs, a, Sequence::append));
+        (Kind<IO<?>, Sequence<A>> xs, Kind<IO<?>, A> a) -> map2(xs, a, Sequence::append));
   }
 
-  static <A, B, C> IO<C> parMap2(Kind<IO<?>, ? extends A> fa, Kind<IO<?>, ? extends B> fb,
-                              Function2<? super A, ? super B, ? extends C> mapper) {
+  static <A, B, C> IO<C> parMap2(
+      Kind<IO<?>, ? extends A> fa,
+      Kind<IO<?>, ? extends B> fb,
+      Function2<? super A, ? super B, ? extends C> mapper) {
     return parMap2(Future.DEFAULT_EXECUTOR, fa, fb, mapper);
   }
 
-  static <A, B, C> IO<C> parMap2(Executor executor, Kind<IO<?>, ? extends A> fa, Kind<IO<?>, ? extends B> fb,
-                              Function2<? super A, ? super B, ? extends C> mapper) {
-    return cancellable(callback -> {
-
-      IOConnection connection1 = IOConnection.cancellable();
-      IOConnection connection2 = IOConnection.cancellable();
-
-      Promise<A> promiseA = runAsync(IO.forked(executor).andThen(fa), connection1);
-      Promise<B> promiseB = runAsync(IO.forked(executor).andThen(fb), connection2);
-
-      promiseA.onComplete(a -> promiseB.onComplete(b -> callback.accept(Try.map2(a, b, mapper))));
-
-      return IO.exec(() -> {
-        try {
-          connection1.cancel();
-        } finally {
-          connection2.cancel();
-        }
-      });
-    });
+  static <A, B, C> IO<C> parMap2(
+      Executor executor,
+      Kind<IO<?>, ? extends A> fa,
+      Kind<IO<?>, ? extends B> fb,
+      Function2<? super A, ? super B, ? extends C> mapper) {
+    return map2(IOOf.toIO(fa).fork(executor), IOOf.toIO(fb).fork(executor), (f0, f1) -> {
+      return IOFiber.joinAll(
+          List.of(f0, f1),
+          () -> Try.map2(IOFiber.toIO(f0).resultNow(), IOFiber.toIO(f1).resultNow(), mapper));
+    }).flatMap(identity());
   }
 
   static <A, B> IO<Tuple2<A, B>> tuple(Kind<IO<?>, ? extends A> fa, Kind<IO<?>, ? extends B> fb) {
-    return tuple(Future.DEFAULT_EXECUTOR, fa, fb);
+    return map2(fa, fb, Tuple::of);
   }
 
-  static <A, B> IO<Tuple2<A, B>> tuple(Executor executor, Kind<IO<?>, ? extends A> fa, Kind<IO<?>, ? extends B> fb) {
-    return parMap2(executor, fa, fb, Tuple::of);
-  }
-
-  private static <T> Promise<T> runAsync(Kind<IO<?>, T> current, IOConnection connection) {
-    return runAsync(current, connection, new CallStack<>(), Promise.make());
-  }
-
-  @SuppressWarnings("unchecked")
-  private static <T, U, V> Promise<T> runAsync(
-      Kind<IO<?>, T> current, IOConnection connection, CallStack<T> stack, Promise<T> promise) {
-    while (true) {
-      try {
-        current = unwrap(current, stack, identity());
-
-        if (current instanceof Pure<T> pure) {
-          return promise.succeeded(pure.value);
-        }
-
-        if (current instanceof Async<T> async) {
-          return executeAsync(async, connection, promise);
-        }
-
-        if (current instanceof FlatMapped) {
-          stack.push();
-
-          var flatMapped = (FlatMapped<U, T>) current;
-          IO<U> source = unwrap(flatMapped.current, stack, u -> u.fix(IOOf::toIO).flatMap(flatMapped.next)).fix(IOOf::toIO);
-
-          if (source instanceof Async<U> async) {
-            Promise<U> nextPromise = Promise.make();
-
-            nextPromise.then(u -> runAsync(flatMapped.next.apply(u).fix(IOOf::toIO), connection, stack, promise));
-
-            executeAsync(async, connection, nextPromise);
-
-            return promise;
-          }
-
-          if (source instanceof Pure<U> pure) {
-            current = flatMapped.next.apply(pure.value).fix(IOOf::toIO);
-          } else if (source instanceof FlatMapped) {
-            var flatMapped2 = (FlatMapped<V, U>) source;
-            current = flatMapped2.current.fix(IOOf::toIO)
-                .flatMap(a -> flatMapped2.next.apply(a).fix(IOOf::toIO)
-                    .flatMap(flatMapped.next));
-          }
-        } else {
-          stack.pop();
-        }
-      } catch (Throwable error) {
-        Option<IO<T>> result = stack.tryHandle(error);
-
-        if (result.isPresent()) {
-          current = result.getOrElseThrow();
-        } else {
-          return promise.failed(error);
-        }
-      }
-    }
-  }
-
-  private static <T, U> Kind<IO<?>,T> unwrap(Kind<IO<?>, T> current, CallStack<U> stack, Function1<Kind<IO<?>, ? extends T>, Kind<IO<?>, ? extends U>> next) {
-    while (true) {
-      if (current instanceof Failure<T> failure) {
-        return stack.sneakyThrow(failure.error);
-      } else if (current instanceof Recover<T> recover) {
-        stack.add(recover.mapper.andThen(next));
-        current = recover.current;
-      } else if (current instanceof Suspend<T> suspend) {
-        current = suspend.lazy.get().fix(IOOf::toIO);
-      } else if (current instanceof Delay<T> delay) {
-        return IO.pure(delay.task.get());
-      } else if (current instanceof Pure) {
-        return current;
-      } else if (current instanceof FlatMapped) {
-        return current;
-      } else if (current instanceof Async) {
-        return current;
-      } else {
-        throw new IllegalStateException();
-      }
-    }
-  }
-
-  private static <T> Promise<T> executeAsync(Async<T> current, IOConnection connection, Promise<T> promise) {
-    if (connection.isCancellable() && !connection.updateState(StateIO::startingNow).isRunnable()) {
-      return promise.cancel();
-    }
-
-    connection.setCancelToken(current.callback.apply(promise::tryComplete));
-
-    promise.thenRun(() -> connection.setCancelToken(UNIT));
-
-    if (connection.isCancellable() && connection.updateState(StateIO::notStartingNow).isCancellingNow()) {
-      connection.cancelNow();
-    }
-
-    return promise;
+  static <A, B, C> IO<C> map2(
+      Kind<IO<?>, ? extends A> fa,
+      Kind<IO<?>, ? extends B> fb,
+      Function2<? super A, ? super B, ? extends C> mapper) {
+    return fa.fix(IOOf::toIO).flatMap(a -> fb.fix(IOOf::toIO).map(b -> mapper.apply(a, b)));
   }
 
   private static <T> IO<T> repeat(IO<T> self, IO<Unit> pause, int times) {
@@ -586,20 +519,6 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     }
   }
 
-  final class Delay<T> implements IO<T> {
-
-    private final Producer<? extends T> task;
-
-    private Delay(Producer<? extends T> task) {
-      this.task = checkNonNull(task);
-    }
-
-    @Override
-    public String toString() {
-      return "Delay(?)";
-    }
-  }
-
   final class Async<T> implements IO<T> {
 
     private final Function1<Consumer1<? super Try<? extends T>>, Kind<IO<?>, Unit>> callback;
@@ -611,6 +530,22 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
     @Override
     public String toString() {
       return "Async(?)";
+    }
+  }
+
+  final class Forked<T> implements IO<Fiber<IO<?>, T>> {
+
+    private final IO<T> program;
+    private final Executor executor;
+
+    public Forked(IO<T> program, Executor executor) {
+      this.program = checkNonNull(program);
+      this.executor = checkNonNull(executor);
+    }
+
+    @Override
+    public String toString() {
+      return "Forked(?)";
     }
   }
 
@@ -643,238 +578,81 @@ public sealed interface IO<T> extends IOOf<T>, Effect<IO<?>, T>, Recoverable {
       return "Recover(" + current + ", ?)";
     }
   }
-}
 
-sealed interface IOConnection {
+  final class Ensuring<T> implements IO<T> {
 
-  IOConnection UNCANCELLABLE = new Uncancellable();
+    private final Kind<IO<?>, T> current;
+    private final Kind<IO<?>, ?> finalizer;
 
-  boolean isCancellable();
-
-  void setCancelToken(Kind<IO<?>, Unit> cancel);
-
-  void cancelNow();
-
-  void cancel();
-
-  StateIO updateState(Operator1<StateIO> update);
-
-  static IOConnection cancellable() {
-    return new Cancellable();
-  }
-
-  final class Uncancellable implements IOConnection {
-
-    private Uncancellable() { }
-
-    @Override
-    public boolean isCancellable() {
-      return false;
+    public Ensuring(Kind<IO<?>, T> current, Kind<IO<?>, ?> finalizer) {
+      this.current = checkNonNull(current);
+      this.finalizer = checkNonNull(finalizer);
     }
 
     @Override
-    public void setCancelToken(Kind<IO<?>, Unit> cancel) {
-      // uncancellable
-    }
-
-    @Override
-    public void cancelNow() {
-      // uncancellable
-    }
-
-    @Override
-    public void cancel() {
-      // uncancellable
-    }
-
-    @Override
-    public StateIO updateState(Operator1<StateIO> update) {
-      return StateIO.INITIAL;
-    }
-  }
-
-  final class Cancellable implements IOConnection {
-
-    private Kind<IO<?>, Unit> cancelToken = IO.UNIT;
-    private final AtomicReference<StateIO> state = new AtomicReference<>(StateIO.INITIAL);
-
-    private Cancellable() { }
-
-    @Override
-    public boolean isCancellable() {
-      return true;
-    }
-
-    @Override
-    public void setCancelToken(Kind<IO<?>, Unit> cancel) {
-      this.cancelToken = checkNonNull(cancel);
-    }
-
-    @Override
-    public void cancelNow() {
-      cancelToken.fix(IOOf::toIO).runAsync();
-    }
-
-    @Override
-    public void cancel() {
-      if (state.getAndUpdate(StateIO::cancellingNow).isCancelable()) {
-        cancelNow();
-
-        state.set(StateIO.CANCELLED);
-      }
-    }
-
-    @Override
-    public StateIO updateState(Operator1<StateIO> update) {
-      return state.updateAndGet(update);
+    public String toString() {
+      return "Ensuring(?, ?)";
     }
   }
 }
 
-final class StateIO {
+final class IOFiber<T> implements Fiber<IO<?>, T> {
 
-  public static final StateIO INITIAL = new StateIO(false, false, false);
-  public static final StateIO CANCELLED = new StateIO(true, false, false);
+  private final Future<T> future;
 
-  private final boolean isCancelled;
-  private final boolean cancellingNow;
-  private final boolean startingNow;
-
-  public StateIO(boolean isCancelled, boolean cancellingNow, boolean startingNow) {
-    this.isCancelled = isCancelled;
-    this.cancellingNow = cancellingNow;
-    this.startingNow = startingNow;
+  public IOFiber(Future<T> future) {
+    this.future = checkNonNull(future);
   }
 
-  public boolean isCancelled() {
-    return isCancelled;
+  @SuppressWarnings("unchecked")
+  static <T> IOFiber<T> toIO(Fiber<IO<?>, ? extends T> fiber) {
+    return (IOFiber<T>) fiber;
   }
 
-  public boolean isCancellingNow() {
-    return cancellingNow;
+  static <R> IO<R> joinAll(List<Fiber<IO<?>, ?>> fibers, Producer<? extends Try<R>> combine) {
+    var futures = fibers.stream().map(IOFiber::toIO).map(fiber -> fiber.future).toList();
+    return IO.fromPromise(allFailFast(futures))
+        .andThen(IO.suspend(() -> IO.fromTry(combine.get())));
   }
 
-  public boolean isStartingNow() {
-    return startingNow;
-  }
-
-  public StateIO cancellingNow() {
-    return new StateIO(isCancelled, true, startingNow);
-  }
-
-  public StateIO startingNow() {
-    return new StateIO(isCancelled, cancellingNow, true);
-  }
-
-  public StateIO notStartingNow() {
-    return new StateIO(isCancelled, cancellingNow, false);
-  }
-
-  public boolean isCancelable() {
-    return !isCancelled && !cancellingNow && !startingNow;
-  }
-
-  public boolean isRunnable() {
-    return !isCancelled && !cancellingNow;
-  }
-}
-
-final class CallStack<T> implements Recoverable {
-
-  @Nullable
-  private StackItem<T> top = new StackItem<>();
-
-  public void push() {
-    if (top != null) {
-      top.push();
+  private static Promise<Unit> allFailFast(Collection<? extends Future<?>> futures) {
+    var result = Promise.<Unit>make();
+    if (futures.isEmpty()) {
+      return result.succeeded(Unit.unit());
     }
-  }
 
-  public void pop() {
-    if (top == null) {
-      return;
+    var remaining = new AtomicInteger(futures.size());
+    for (var future : futures) {
+      future.onComplete(t -> {
+        if (t.isFailure()) {
+          result.complete(Try.failure(t.getCause()));
+        } else if (remaining.decrementAndGet() == 0) {
+          result.complete(Try.success(Unit.unit()));
+        }
+      });
     }
-    if (top.count() > 0) {
-      top.pop();
-    } else {
-      top = top.prev();
-    }
+
+    return result.onFailure(error -> futures.forEach(f -> f.cancel(true)));
   }
 
-  public void add(PartialFunction1<? super Throwable, ? extends Kind<IO<?>, ? extends T>> mapError) {
-    if (top == null) {
-      return;
-    }
-    if (top.count() > 0) {
-      top.pop();
-      top = new StackItem<>(top);
-    }
-    top.add(mapError);
+  static <T, U> IO<Either<Tuple2<T, Fiber<IO<?>, U>>, Tuple2<Fiber<IO<?>, T>, U>>> racePair(Fiber<IO<?>, T> f1, Fiber<IO<?>, U> f2) {
+    var ft = toIO(f1).future.map(t -> Tuple.of(t, f2));
+    var fu = toIO(f2).future.map(u -> Tuple.of(f1, u));
+    var result = Future.either(ft, fu);
+    return IO.async(r -> result.onComplete(r));
   }
 
-  public Option<IO<T>> tryHandle(Throwable error) {
-    while (top != null) {
-      top.reset();
-      Option<IO<T>> result = top.tryHandle(error);
-
-      if (result.isPresent()) {
-        return result;
-      } else {
-        top = top.prev();
-      }
-    }
-    return Option.none();
-  }
-}
-
-final class StackItem<T> {
-
-  private int count = 0;
-  private final Deque<PartialFunction1<? super Throwable, ? extends Kind<IO<?>, ? extends T>>> recover = new ArrayDeque<>();
-
-  @Nullable
-  private final StackItem<T> prev;
-
-  public StackItem() {
-    this(null);
+  @Override
+  public IO<T> join() {
+    return IO.async(r -> future.onComplete(r));
   }
 
-  public StackItem(@Nullable StackItem<T> prev) {
-    this.prev = prev;
+  @Override
+  public IO<Unit> cancel() {
+    return IO.exec(() -> future.cancel(true));
   }
 
-  @Nullable
-  public StackItem<T> prev() {
-    return prev;
-  }
-
-  public int count() {
-    return count;
-  }
-
-  public void push() {
-    count++;
-  }
-
-  public void pop() {
-    count--;
-  }
-
-  public void reset() {
-    count = 0;
-  }
-
-  public void add(PartialFunction1<? super Throwable, ? extends Kind<IO<?>, ? extends T>> mapError) {
-    recover.addFirst(mapError);
-  }
-
-  public Option<IO<T>> tryHandle(Throwable error) {
-    while (!recover.isEmpty()) {
-      var mapError = recover.removeFirst();
-      if (mapError.isDefinedAt(error)) {
-        return Option.some(mapError.apply(error).fix(IOOf::toIO));
-      }
-    }
-    return Option.none();
+  Try<T> resultNow() {
+    return future.await();
   }
 }

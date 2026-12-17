@@ -62,14 +62,14 @@ public class ForTest {
   }
 
   @Test
-  public void applyBug(@Mock Producer<String> task1, @Mock Producer<String> task2) {
-    when(task1.get()).thenReturn("hola toni");
-    when(task2.get()).thenReturn("adios toni");
+  public void applyBug(@Mock Producer<IO<String>> task1, @Mock Producer<IO<String>> task2) {
+    when(task1.get()).thenReturn(IO.pure("hola toni"));
+    when(task2.get()).thenReturn(IO.pure("adios toni"));
 
     Applicative<IO<?>> monad = Instances.applicative();
     var result = For.with(monad)
-      .then(IO.task(task1))
-      .then(IO.task(task2))
+      .then(IO.suspend(task1))
+      .then(IO.suspend(task2))
       .apply(String::concat)
       .fix(IOOf::toIO)
       .unsafeRunSync();
