@@ -130,6 +130,19 @@ subprojects {
     }
   }
 
+  // Eclipse supports a single module per project and compiles the tests inside of it, so they can't
+  // see test only dependencies. Use the classpath in the IDE, module descriptors are verified by gradle.
+  eclipse.classpath.file.whenMerged { classpath ->
+    classpath.entries.each { entry ->
+      if (entry instanceof org.gradle.plugins.ide.eclipse.model.SourceFolder) {
+        entry.excludes = (entry.excludes + 'module-info.java').unique()
+      }
+      if (entry instanceof org.gradle.plugins.ide.eclipse.model.AbstractClasspathEntry) {
+        entry.entryAttributes.remove('module')
+      }
+    }
+  }
+
   publishing {
     publications {
       mavenJava(MavenPublication) {
