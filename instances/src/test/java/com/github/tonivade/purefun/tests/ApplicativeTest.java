@@ -2,7 +2,7 @@
  * Copyright (c) 2018-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.purefun.typeclasses;
+package com.github.tonivade.purefun.tests;
 
 import static com.github.tonivade.purefun.laws.ApplicativeLaws.verifyLaws;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -18,6 +18,8 @@ import com.github.tonivade.purefun.instances.SequenceInstances;
 import com.github.tonivade.purefun.instances.TryInstances;
 import com.github.tonivade.purefun.instances.ValidationInstances;
 import com.github.tonivade.purefun.type.Option;
+import com.github.tonivade.purefun.typeclasses.Applicative;
+import com.github.tonivade.purefun.typeclasses.Monoid;
 
 public class ApplicativeTest {
 

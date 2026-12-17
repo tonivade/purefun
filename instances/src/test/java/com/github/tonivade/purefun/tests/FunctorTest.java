@@ -2,10 +2,11 @@
  * Copyright (c) 2018-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.purefun.typeclasses;
+package com.github.tonivade.purefun.tests;
 
 import static com.github.tonivade.purefun.laws.FunctorLaws.verifyLaws;
 import static com.github.tonivade.purefun.typeclasses.Nested.nest;
+
 import org.junit.jupiter.api.Test;
 
 import com.github.tonivade.purefun.core.Tuple;
@@ -24,6 +25,7 @@ import com.github.tonivade.purefun.type.Id;
 import com.github.tonivade.purefun.type.Option;
 import com.github.tonivade.purefun.type.Try;
 import com.github.tonivade.purefun.type.Validation;
+import com.github.tonivade.purefun.typeclasses.Functor;
 
 public class FunctorTest {
 

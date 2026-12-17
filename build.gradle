@@ -63,14 +63,19 @@ allprojects {
   jacoco {
     toolVersion = "0.8.14"
   }
-
-  javadoc.options {
-    addStringOption('-release', '21')
+  
+  javadoc {
+    modularity.inferModulePath = false
+    
+    options {
+      addStringOption('-release', '21')
+    }
+    
+    exclude "module-info.java"
   }
 
   compileJava {
-    options.compilerArgs << '-Xlint:unchecked'
-    options.compilerArgs << '-Xlint:rawtypes'
+    options.compilerArgs << '-Xlint:all'
     options.compilerArgs << '-XDaddTypeAnnotationsToSymbol=true'
     options.release = 21
   }
@@ -98,6 +103,8 @@ subprojects {
     
     withJavadocJar()
     withSourcesJar()
+    
+    modularity.inferModulePath = true
   }
 
   test {
@@ -120,6 +127,19 @@ subprojects {
       }
     } else {
       options.errorprone.enabled = false
+    }
+  }
+
+  // Eclipse supports a single module per project and compiles the tests inside of it, so they can't
+  // see test only dependencies. Use the classpath in the IDE, module descriptors are verified by gradle.
+  eclipse.classpath.file.whenMerged { classpath ->
+    classpath.entries.each { entry ->
+      if (entry instanceof org.gradle.plugins.ide.eclipse.model.SourceFolder) {
+        entry.excludes = (entry.excludes + 'module-info.java').unique()
+      }
+      if (entry instanceof org.gradle.plugins.ide.eclipse.model.AbstractClasspathEntry) {
+        entry.entryAttributes.remove('module')
+      }
     }
   }
 
