@@ -1,0 +1,5 @@
+jar {
+  manifest {
+    attributes 'Automatic-Module-Name': 'com.github.tonivade.purefun.annotation'
+  }
+}
